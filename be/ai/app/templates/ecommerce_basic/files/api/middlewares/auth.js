@@ -1,40 +1,20 @@
+// [LOCKED] JWT. required (mặc định) hoặc optional
 const jwt = require('jsonwebtoken');
+const secret = () => process.env.JWT_SECRET || 'change-me';
 
-const SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
-
-const signToken = (user) =>
-  jwt.sign({ id: user.id, email: user.email, role: user.role }, SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  });
-
-const readToken = (req) => {
+function parse(req) {
   const h = req.headers.authorization || '';
-  return h.startsWith('Bearer ') ? h.slice(7) : null;
-};
-
-/** Bắt buộc đăng nhập */
-function auth(req, res, next) {
-  const token = readToken(req);
-  if (!token) return res.status(401).json({ message: 'Bạn cần đăng nhập' });
-  try {
-    req.user = jwt.verify(token, SECRET);
-    next();
-  } catch {
-    res.status(401).json({ message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
-  }
+  if (!h.startsWith('Bearer ')) return null;
+  try { return jwt.verify(h.slice(7), secret()); } catch (e) { return null; }
 }
 
-/** Không bắt buộc đăng nhập; nếu có token hợp lệ thì gán req.user */
-function optionalAuth(req, res, next) {
-  const token = readToken(req);
-  if (token) {
-    try {
-      req.user = jwt.verify(token, SECRET);
-    } catch {
-      /* bỏ qua */
-    }
-  }
+const required = (req, res, next) => {
+  const u = parse(req);
+  if (!u) return res.status(401).json({ message: 'Chưa đăng nhập' });
+  req.user = u;
   next();
-}
+};
+required.optional = (req, res, next) => { req.user = parse(req); next(); };
+required.sign = (u) => jwt.sign({ id: u.id, email: u.email, name: u.name, role: u.role }, secret(), { expiresIn: '7d' });
 
-module.exports = { auth, optionalAuth, signToken };
+module.exports = required;

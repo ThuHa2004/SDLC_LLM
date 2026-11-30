@@ -45,6 +45,12 @@ exports.listForUser = async (user) => {
   return r;
 };
 
+exports.listByConversation = async (conversationId) => {
+  const [r] = await pool.query(
+    'SELECT id FROM runs WHERE conversation_id=? ORDER BY id', [conversationId]);
+  return r;
+};
+
 // Các run đang chạy (để tắt trước khi chạy web mới)
 exports.running = async () => {
   const [r] = await pool.query("SELECT * FROM runs WHERE status IN ('running','starting')");

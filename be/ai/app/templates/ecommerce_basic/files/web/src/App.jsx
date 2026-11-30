@@ -1,53 +1,42 @@
-import { Routes, Route, Navigate, useLocation, Link } from 'react-router-dom';
-import Header from './components/Header';
-import Footer from './components/Footer';
-import { useAuth } from './context/AuthContext';
-import Home from './pages/Home';
-import ProductList from './pages/ProductList';
-import ProductDetail from './pages/ProductDetail';
-import Cart from './pages/Cart';
-import Checkout from './pages/Checkout';
-import Orders from './pages/Orders';
-import Login from './pages/Login';
-import Dashboard from './pages/admin/Dashboard';
-import ProductManage from './pages/admin/ProductManage';
-import OrderManage from './pages/admin/OrderManage';
+// [EDITABLE] Khai báo route. AI thêm trang mới ở khu CUSTOM (import + <Route>).
+import React from 'react';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import Header from './components/Header.jsx';
+import Footer from './components/Footer.jsx';
+import Home from './pages/Home.jsx';
+import ProductList from './pages/ProductList.jsx';
+import ProductDetail from './pages/ProductDetail.jsx';
+import Cart from './pages/Cart.jsx';
+import Checkout from './pages/Checkout.jsx';
+import Login from './pages/Login.jsx';
+import Dashboard from './pages/admin/Dashboard.jsx';
+import ProductManage from './pages/admin/ProductManage.jsx';
+import OrderManage from './pages/admin/OrderManage.jsx';
+import { useAuth } from './context/AuthContext.jsx';
+// CUSTOM_IMPORTS (AI thêm import trang mới ở đây)
 
-function RequireAuth({ admin, children }) {
-  const { user, loading, isAdmin } = useAuth();
-  const loc = useLocation();
-  if (loading) return <div className="empty">Đang tải...</div>;
-  if (!user) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
-  if (admin && !isAdmin) return <Navigate to="/" replace />;
-  return children;
+function AdminOnly({ children }) {
+  const { isAdmin } = useAuth();
+  return isAdmin ? children : <Navigate to="/login" replace />;
 }
-
-const NotFound = () => (
-  <div className="container page empty">
-    <h2>Không tìm thấy trang</h2>
-    <Link className="btn" to="/">Về trang chủ</Link>
-  </div>
-);
 
 export default function App() {
   return (
     <>
       <Header />
-      <main>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/products" element={<ProductList />} />
-          <Route path="/products/:slug" element={<ProductDetail />} />
-          <Route path="/cart" element={<Cart />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/checkout" element={<RequireAuth><Checkout /></RequireAuth>} />
-          <Route path="/orders" element={<RequireAuth><Orders /></RequireAuth>} />
-          <Route path="/admin" element={<RequireAuth admin><Dashboard /></RequireAuth>} />
-          <Route path="/admin/products" element={<RequireAuth admin><ProductManage /></RequireAuth>} />
-          <Route path="/admin/orders" element={<RequireAuth admin><OrderManage /></RequireAuth>} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </main>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/products" element={<ProductList />} />
+        <Route path="/products/:id" element={<ProductDetail />} />
+        <Route path="/cart" element={<Cart />} />
+        <Route path="/checkout" element={<Checkout />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/admin" element={<AdminOnly><Dashboard /></AdminOnly>} />
+        <Route path="/admin/products" element={<AdminOnly><ProductManage /></AdminOnly>} />
+        <Route path="/admin/orders" element={<AdminOnly><OrderManage /></AdminOnly>} />
+        {/* CUSTOM_ROUTES (AI thêm <Route> trang mới ở đây) */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
       <Footer />
     </>
   );

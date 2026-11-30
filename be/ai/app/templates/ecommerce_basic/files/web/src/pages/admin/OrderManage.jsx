@@ -1,77 +1,43 @@
-import { Fragment, useEffect, useState } from 'react';
-import { api, formatVND, formatDate, STATUS_LABEL, PAYMENT_LABEL, METHOD_LABEL } from '../../api/client';
-import { AdminTabs } from './Dashboard';
+import React, { useEffect, useState } from 'react';
+import api, { money } from '../../api/client.js';
+
+const STATUS = ['pending', 'confirmed', 'shipping', 'done', 'cancelled'];
 
 export default function OrderManage() {
-  const [data, setData] = useState({ items: [], totalPages: 1 });
-  const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
-  const [open, setOpen] = useState(null);
-  const [err, setErr] = useState('');
+  const [items, setItems] = useState([]);
+  const load = () => api.get('/orders').then((r) => setItems(r.data));
+  useEffect(() => { load(); }, []);
 
-  const load = () => api(`/orders/admin/all?page=${page}${status ? `&status=${status}` : ''}`).then(setData).catch((e) => setErr(e.message));
-  useEffect(() => { load(); }, [status, page]);
-
-  const changeStatus = async (id, st) => {
-    setErr('');
-    try { await api(`/orders/admin/${id}/status`, { method: 'PUT', body: { status: st } }); load(); } catch (e) { setErr(e.message); }
-  };
-  const markPaid = async (id, st) => {
-    try { await api(`/payments/${id}/status`, { method: 'PUT', body: { status: st } }); load(); } catch (e) { setErr(e.message); }
-  };
+  const setStatus = async (id, status) => { await api.put(`/orders/${id}/status`, { status }); load(); };
+  const confirmPay = async (id) => { await api.post(`/payments/order/${id}/confirm`); load(); };
 
   return (
-    <div className="container page">
-      <h1>Quản trị</h1>
-      <AdminTabs />
-      <div className="row between wrap" style={{ marginBottom: 14 }}>
-        <h2 style={{ margin: 0 }}>Đơn hàng</h2>
-        <select style={{ width: 200 }} aria-label="Lọc trạng thái" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-          <option value="">Tất cả trạng thái</option>
-          {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-      </div>
-      {err && <div className="alert error">{err}</div>}
-      <div className="scroll-x">
+    <div className="container">
+      <h2>Quản lý đơn hàng</h2>
+      <div className="panel" style={{ overflowX: 'auto' }}>
         <table>
-          <thead><tr><th>Mã</th><th>Khách hàng</th><th>Ngày đặt</th><th>Tổng</th><th>Thanh toán</th><th>Trạng thái</th><th /></tr></thead>
+          <thead><tr><th>#</th><th>Khách</th><th>Tổng</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead>
           <tbody>
-            {data.items.map((o) => (
-              <Fragment key={o.id}>
-                <tr>
-                  <td>#{o.id}</td>
-                  <td>{o.shippingName}<br /><span className="muted">{o.customerEmail}</span></td>
-                  <td>{formatDate(o.createdAt)}</td>
-                  <td>{formatVND(o.total)}</td>
-                  <td>{METHOD_LABEL[o.paymentMethod]}<br /><span className={`pill ${o.paymentStatus}`}>{PAYMENT_LABEL[o.paymentStatus]}</span></td>
-                  <td>
-                    <select value={o.status} disabled={o.status === 'cancelled'} onChange={(e) => changeStatus(o.id, e.target.value)} aria-label={`Trạng thái đơn ${o.id}`}>
-                      {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </select>
-                  </td>
-                  <td><button className="btn sm ghost" onClick={() => setOpen(open === o.id ? null : o.id)}>{open === o.id ? 'Ẩn' : 'Chi tiết'}</button></td>
-                </tr>
-                {open === o.id && (
-                  <tr><td colSpan={7}>
-                    <div className="stack">
-                      <div><strong>Giao đến:</strong> {o.shippingName}, {o.shippingPhone}, {o.shippingAddress}{o.note && <> — <em>{o.note}</em></>}</div>
-                      {o.items.map((i, k) => <div className="row between" key={k}><span>{i.name} × {i.quantity}</span><span>{formatVND(i.unitPrice * i.quantity)}</span></div>)}
-                      <div className="muted">Tạm tính {formatVND(o.subtotal)} · Giảm {formatVND(o.discount)}{o.couponCode && ` (${o.couponCode})`} · Vận chuyển {formatVND(o.shippingFee)}</div>
-                      {o.paymentStatus === 'pending' && o.status !== 'cancelled' && o.paymentMethod !== 'cod' &&
-                        <div><button className="btn sm" onClick={() => markPaid(o.id, 'paid')}>Xác nhận đã nhận tiền</button></div>}
-                    </div>
-                  </td></tr>
-                )}
-              </Fragment>
+            {items.map((o) => (
+              <tr key={o.id}>
+                <td>{o.id}</td>
+                <td>{o.user_email}<div className="muted">{o.phone} — {o.address}</div></td>
+                <td>{money(o.total)}</td>
+                <td>
+                  {o.payment_method.toUpperCase()} — {o.payment_status === 'paid' ? '✅ đã thanh toán' : 'chưa'}
+                  {o.payment_status !== 'paid' && <> <button className="btn small secondary" onClick={() => confirmPay(o.id)}>Đã thu tiền</button></>}
+                </td>
+                <td>
+                  <select value={o.status} onChange={(e) => setStatus(o.id, e.target.value)}>
+                    {STATUS.map((s) => <option key={s}>{s}</option>)}
+                  </select>
+                </td>
+              </tr>
             ))}
-            {data.items.length === 0 && <tr><td colSpan={7} className="empty">Không có đơn hàng.</td></tr>}
           </tbody>
         </table>
+        {!items.length && <p className="muted">Chưa có đơn hàng.</p>}
       </div>
-      {data.totalPages > 1 && (
-        <div className="pager">{Array.from({ length: data.totalPages }, (_, i) => i + 1).map((n) =>
-          <button key={n} className={n === page ? 'on' : ''} onClick={() => setPage(n)}>{n}</button>)}</div>
-      )}
     </div>
   );
 }

@@ -1,0 +1,37 @@
+name: ecommerce_basic
+title: Website thương mại điện tử cơ bản
+version: 1.0.0
+description: >
+  Template bán hàng đầy đủ: danh mục, sản phẩm, giỏ hàng, thanh toán, đơn hàng,
+  mã giảm giá, đánh giá, trang quản trị. Chạy bằng Docker Compose.
+language: vi
+stack:
+  frontend: React 18 + Vite + React Router (phục vụ bằng Nginx)
+  backend: Node.js 20 + Express
+  database: PostgreSQL 16
+root: files
+services:
+  web: { dir: web, port: 3000 }
+  api: { dir: api, port: 4000 }
+  db:  { dir: db,  port: 5432 }
+features:
+  - Đăng ký, đăng nhập (JWT), phân quyền customer/admin, cập nhật hồ sơ, đổi mật khẩu
+  - Danh mục và sản phẩm: tìm kiếm, lọc giá/danh mục, sắp xếp, phân trang, giá khuyến mãi, tồn kho
+  - Đánh giá sản phẩm (1-5 sao)
+  - Giỏ hàng cho khách (localStorage) và thành viên (server), tự gộp khi đăng nhập
+  - Thanh toán: địa chỉ giao hàng, mã giảm giá, phí vận chuyển, COD / chuyển khoản / thẻ (mô phỏng)
+  - Đơn hàng: lịch sử, hủy đơn, trừ và hoàn tồn kho tự động
+  - Quản trị: thống kê, CRUD sản phẩm, CRUD danh mục, quản lý đơn hàng và thanh toán
+env:
+  - { name: JWT_SECRET, required: true, note: Đổi khi chạy thật }
+  - { name: POSTGRES_PASSWORD, required: true, note: Đổi khi chạy thật }
+  - { name: SHIPPING_FEE, default: 30000 }
+  - { name: FREE_SHIP_THRESHOLD, default: 500000 }
+seed_accounts:
+  - { email: admin@shop.local, password: Admin@123, role: admin }
+  - { email: customer@shop.local, password: Customer@123, role: customer }
+run: cd files && cp .env.example .env && docker compose up --build
+extension_points:
+  api_routes: files/api/routes/custom      # /api/custom/<tên file>
+  web_custom: files/web/src/custom
+  theme: files/web/src/theme

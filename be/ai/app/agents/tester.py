@@ -13,6 +13,7 @@ Lưu ý: data-service chịu trách nhiệm build và kiểm tra runtime.
 import os
 import socket
 import struct
+import time
 from urllib.parse import urlparse
 
 import requests
@@ -68,6 +69,23 @@ def _first_product(payload):
         return next((p for p in data if isinstance(p, dict) and p.get("id") is not None), None)
     return None
 
+# Sửa tester.py để smoke test phải chờ và retry
+_RETRY_STATUS = {500, 502, 503, 504}
+
+def _login(session, base, email, password, attempts=12, delay=3):
+    """Đăng nhập, chờ web con sẵn sàng. Trả (response | None, lỗi cuối)."""
+    last = ""
+    for _ in range(attempts):
+        try:
+            r = session.post(base + "/api/auth/login",
+                             json={"email": email, "password": password}, timeout=12)
+            if r.status_code not in _RETRY_STATUS:
+                return r, ""
+            last = f"HTTP {r.status_code}"
+        except requests.RequestException as e:
+            last = str(e)
+        time.sleep(delay)
+    return None, last
 
 def _smoke_cart(state: State, port: int):
     """Kiểm tra auth -> GET products -> POST cart -> GET cart trên web CON.
@@ -89,11 +107,19 @@ def _smoke_cart(state: State, port: int):
         return errors, "\n".join(logs)
 
     try:
-        auth = session.post(base + "/api/auth/login", json={"email": email, "password": password}, timeout=12)
+        # auth = session.post(base + "/api/auth/login", json={"email": email, "password": password}, timeout=12)
+        # if auth.status_code >= 400:
+        #     # Thiếu tài khoản demo là lỗi cấu hình test, không khẳng định source auth bị lỗi.
+        #     return fail("(hạ tầng)", f"Không đăng nhập được tài khoản smoke test: HTTP {auth.status_code}. "
+        #                 "Đặt SMOKE_TEST_EMAIL/SMOKE_TEST_PASSWORD đúng tài khoản web con; không kết luận sửa xong.")
+        auth, last = _login(session, base, email, password)
+        if auth is None:
+            return fail("(hạ tầng)", f"Web con chưa phục vụ API sau ~36 giây ({last}). "
+                        "Xem log container api/db của run này.")
         if auth.status_code >= 400:
-            # Thiếu tài khoản demo là lỗi cấu hình test, không khẳng định source auth bị lỗi.
-            return fail("(hạ tầng)", f"Không đăng nhập được tài khoản smoke test: HTTP {auth.status_code}. "
-                        "Đặt SMOKE_TEST_EMAIL/SMOKE_TEST_PASSWORD đúng tài khoản web con; không kết luận sửa xong.")
+            return fail("(hạ tầng)", f"Đăng nhập smoke test bị từ chối: HTTP {auth.status_code}. "
+                        "Kiểm tra SMOKE_TEST_EMAIL/SMOKE_TEST_PASSWORD và tài khoản demo trong seed.")
+        
         obj = auth.json()
         data = obj.get("data", obj) if isinstance(obj, dict) else {}
         token = (data.get("token") or data.get("access_token") or data.get("accessToken")) if isinstance(data, dict) else None

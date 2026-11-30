@@ -61,8 +61,10 @@ async function sendRevision({ runId, base, conversationId, currentSpec, nextSpec
         current_agent: null,
         finished_at: new Date()
       });
+      // await conv.addMessage(conversationId, 'assistant',
+      //   `Không thể bắt đầu sửa website: ${aiError(err)}`);
       await conv.addMessage(conversationId, 'assistant',
-        `Không thể bắt đầu sửa website: ${aiError(err)}`);
+        'Mình chưa thể bắt đầu cập nhật website lúc này. Bạn thử lại sau ít phút nhé.');
       await conv.update(conversationId, { status: 'done' });
     }
   }
@@ -81,65 +83,20 @@ router.get('/:id', wrap(async (req, res) => {
   return ok(res, { conversation: c, messages: await conv.messages(c.id), spec: await specs.latest(c.id) });
 }));
 
-router.delete('/:id', async (req, res, next) => {
-  let conn;
-  try {
-    const convId = req.params.id;
-    const userId = req.user.id; // Giả sử middleware auth đã gán req.user
-    
-    conn = await db.getConnection();
-    
-    // Kiểm tra quyền sở hữu hội thoại (bảo mật)
-    const [convs] = await conn.query('SELECT id FROM conversations WHERE id = ? AND user_id = ?', [convId, userId]);
-    if (convs.length === 0) {
-      return res.status(403).json({ success: false, message: 'Không tìm thấy dự án hoặc không có quyền xóa' });
-    }
-
-    await conn.beginTransaction();
-
-    // 1. Lấy danh sách các run (lần tạo web) thuộc dự án này
-    const [runs] = await conn.query('SELECT id FROM runs WHERE conversation_id = ?', [convId]);
-
-    for (const run of runs) {
-      const runId = run.id;
-      const projectName = `run_${runId}`;
-      const projectDir = path.join(__dirname, '../../outputs', projectName);
-
-      // Bước 1.1: Tắt toàn bộ Docker container và XÓA DATABASE VOLUME (cờ -v) của web con
-      if (fs.existsSync(path.join(projectDir, 'docker-compose.yml'))) {
-        try {
-          await execPromise(`docker compose -p ${projectName} down -v`, { cwd: projectDir });
-          console.log(`Đã tắt container và xóa volume DB của ${projectName}`);
-        } catch (e) {
-          console.error(`Lỗi khi tắt container ${projectName}:`, e.message);
-        }
-      }
-
-      // Bước 1.2: Xóa hoàn toàn thư mục mã nguồn vật lý
-      if (fs.existsSync(projectDir)) {
-        fs.rmSync(projectDir, { recursive: true, force: true });
-        console.log(`Đã xóa thư mục source code ${projectDir}`);
-      }
-    }
-
-    // 2. Xóa toàn bộ dữ liệu trong MySQL (Studio DB)
-    // Nếu init.sql của bạn đã dùng "ON DELETE CASCADE", bạn chỉ cần chạy dòng DELETE conversations cuối cùng. 
-    // Nếu không, hãy giữ nguyên các dòng xóa tuần tự dưới đây để tránh lỗi khóa ngoại (Foreign Key):
-    await conn.query('DELETE FROM run_files WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)', [convId]);
-    await conn.query('DELETE FROM runs WHERE conversation_id = ?', [convId]);
-    await conn.query('DELETE FROM specs WHERE conversation_id = ?', [convId]);
-    await conn.query('DELETE FROM messages WHERE conversation_id = ?', [convId]);
-    await conn.query('DELETE FROM conversations WHERE id = ?', [convId]);
-
-    await conn.commit();
-    res.json({ success: true, message: 'Đã xóa toàn bộ mã nguồn, container và dữ liệu dự án.' });
-  } catch (error) {
-    if (conn) await conn.rollback();
-    next(error);
-  } finally {
-    if (conn) conn.release();
+router.delete('/:id', wrap(async (req, res) => {
+  const c = await conv.get(req.params.id, req.user);       // đã kiểm tra quyền sở hữu / admin
+  if (!c) return fail(res, 'Không tìm thấy', 404);
+  if (await runs.inProgress(c.id)) {
+    return fail(res, 'AI đang tạo hoặc sửa website, chưa thể xóa lúc này.', 409);
   }
-});
+  for (const r of await runs.listByConversation(c.id)) {   // xem ghi chú bên dưới
+    try { await preview.removeProject(preview.projectName(r.id), { removeVolumes: true }); }
+    catch (e) { console.error(`[delete] ${preview.projectName(r.id)}:`, e.message); }
+    fs.rmSync(preview.projectDir(r.id), { recursive: true, force: true });
+  }
+  await conv.remove(c.id);                                  // cascade xóa messages, specs, runs, run_files
+  return ok(res, null, 'Đã xóa');
+}));
 
 // router.delete('/:id', wrap(async (req, res) => {
 //   const c = await conv.get(req.params.id, req.user);
@@ -172,8 +129,12 @@ router.post('/:id/messages', wrap(async (req, res) => {
     if (base) payload.base_plan = base.plan || null;
     ai = (await axios.post(`${AI_URL}${endpoint}`, payload, { timeout: 120000 })).data;
   } catch (err) {
-    return fail(res, `AI lỗi: ${aiError(err)}`, 502);
-  }
+    console.error('[chat] AI error:', aiError(err));
+    return fail(res, 'Trợ lý AI đang bận hoặc gặp sự cố, bạn thử lại sau ít phút nhé.', 502);
+  }  
+    // } catch (err) {
+  //   return fail(res, `AI lỗi: ${aiError(err)}`, 502);
+  // }
 
   if (!base) {
     // Pha thu thập yêu cầu tạo website mới: giữ nguyên hành vi gốc.
@@ -211,8 +172,13 @@ router.post('/:id/messages', wrap(async (req, res) => {
     specId: specForRun.id,
     template: base.template || 'ecommerce_basic'
   });
-  const reply = `Đã nhận yêu cầu sửa website từ Run #${base.id}. ` +
-    `Đang tạo bản sửa Run #${runId}; chỉ chỉnh sửa phần liên quan: ${changeRequest}`;
+  // const reply = `Đã nhận yêu cầu sửa website từ Run #${base.id}. ` +
+  //   `Đang tạo bản sửa Run #${runId}; chỉ chỉnh sửa phần liên quan: ${changeRequest}`;
+    // Chỉ nhắc lại lời của chính người dùng; không lộ mã run, tên file, tên component
+  const echo = content.length > 120 ? `${content.slice(0, 117)}…` : content;
+  const reply = `Mình đã nhận góp ý của bạn: “${echo}”. ` +
+    'Mình đang cập nhật website, bạn theo dõi tiến trình ở tab “Tiến trình & Preview” nhé.';
+    
   await conv.addMessage(c.id, 'assistant', reply);
   await conv.update(c.id, {
     status: 'generating',

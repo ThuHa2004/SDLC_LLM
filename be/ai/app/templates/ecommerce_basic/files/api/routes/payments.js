@@ -1,51 +1,34 @@
+// [LOCKED lõi] Thanh toán MÔ PHỎNG (không kết nối cổng thanh toán thật)
+//  - cod: để pending, admin xác nhận khi giao hàng
+//  - transfer: user bấm "Tôi đã chuyển khoản" -> đánh dấu paid
 const router = require('express').Router();
-const { query } = require('../db');
-const { auth } = require('../middlewares/auth');
-const { requireRole } = require('../middlewares/role');
-const { asyncHandler, HttpError } = require('../middlewares/errorHandler');
+const pool = require('../db');
+const auth = require('../middlewares/auth');
+const role = require('../middlewares/role');
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 router.use(auth);
 
-async function loadPayment(orderId, user) {
-  const { rows } = await query(
-    `SELECT pay.*, o.user_id, o.status AS order_status FROM payments pay
-     JOIN orders o ON o.id = pay.order_id WHERE pay.order_id = $1`, [orderId]);
-  const p = rows[0];
-  if (!p || (p.userId !== user.id && user.role !== 'admin')) throw new HttpError(404, 'Không tìm thấy thanh toán');
-  return p;
-}
-
-router.get('/:orderId', asyncHandler(async (req, res) => res.json(await loadPayment(req.params.orderId, req.user))));
-
-// Thanh toán thẻ (MÔ PHỎNG). Thay phần này bằng cổng thật (VNPay, MoMo, Stripe...) khi lên production.
-// Thẻ test: 4000000000000002 -> bị từ chối, thẻ khác -> thành công.
-router.post('/:orderId/pay', asyncHandler(async (req, res) => {
-  const p = await loadPayment(req.params.orderId, req.user);
-  if (p.method !== 'card') throw new HttpError(400, 'Đơn này không thanh toán bằng thẻ');
-  if (p.status === 'paid') throw new HttpError(400, 'Đơn đã được thanh toán');
-  if (p.orderStatus === 'cancelled') throw new HttpError(400, 'Đơn đã hủy');
-  const card = String(req.body.cardNumber || '').replace(/\s/g, '');
-  if (!/^\d{12,19}$/.test(card)) throw new HttpError(400, 'Số thẻ không hợp lệ');
-  if (card === '4000000000000002') {
-    await query(`UPDATE payments SET status='failed' WHERE order_id=$1`, [p.orderId]);
-    throw new HttpError(402, 'Thẻ bị từ chối. Vui lòng dùng thẻ khác');
-  }
-  const ref = 'MOCK-' + Math.random().toString(36).slice(2, 10).toUpperCase();
-  const { rows } = await query(
-    `UPDATE payments SET status='paid', paid_at=now(), transaction_ref=$2 WHERE order_id=$1 RETURNING *`, [p.orderId, ref]);
-  res.json(rows[0]);
+router.get('/order/:orderId', wrap(async (req, res) => {
+  const [r] = await pool.query('SELECT p.* FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.order_id=? AND (o.user_id=? OR ?)',
+    [req.params.orderId, req.user.id, req.user.role === 'admin']);
+  res.json(r[0] || null);
 }));
 
-// Admin xác nhận đã nhận tiền chuyển khoản / đổi trạng thái thanh toán
-router.put('/:orderId/status', requireRole('admin'), asyncHandler(async (req, res) => {
-  const { status, transactionRef } = req.body;
-  if (!['pending', 'paid', 'failed', 'refunded'].includes(status)) throw new HttpError(400, 'Trạng thái không hợp lệ');
-  const { rows } = await query(
-    `UPDATE payments SET status=$2, transaction_ref=COALESCE($3, transaction_ref),
-       paid_at = CASE WHEN $2='paid' THEN now() ELSE paid_at END
-     WHERE order_id=$1 RETURNING *`, [req.params.orderId, status, transactionRef || null]);
-  if (!rows[0]) throw new HttpError(404, 'Không tìm thấy thanh toán');
-  res.json(rows[0]);
+router.post('/order/:orderId/pay', wrap(async (req, res) => {
+  const [r] = await pool.query('SELECT * FROM orders WHERE id=?', [req.params.orderId]);
+  const o = r[0];
+  if (!o || (o.user_id !== req.user.id && req.user.role !== 'admin')) return res.status(404).json({ message: 'Không tìm thấy đơn' });
+  await pool.query("UPDATE payments SET status='paid', paid_at=NOW() WHERE order_id=?", [o.id]);
+  await pool.query("UPDATE orders SET payment_status='paid' WHERE id=?", [o.id]);
+  res.json({ ok: true });
+}));
+
+// Admin xác nhận đã thu tiền (COD)
+router.post('/order/:orderId/confirm', role('admin'), wrap(async (req, res) => {
+  await pool.query("UPDATE payments SET status='paid', paid_at=NOW() WHERE order_id=?", [req.params.orderId]);
+  await pool.query("UPDATE orders SET payment_status='paid' WHERE id=?", [req.params.orderId]);
+  res.json({ ok: true });
 }));
 
 module.exports = router;

@@ -13,6 +13,9 @@ import json
 import hashlib
 import re
 import traceback
+import time
+import shutil
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 
@@ -55,7 +58,7 @@ def _status(run_id: int, **fields) -> None:
 def _say(conversation_id: int, content: str) -> bool:
     result = _post(
         f"/conversations/{conversation_id}/messages",
-        {"role": "assistant", "content": content},
+        {"role": "assistant", "content": _public(content)},
     )
     print(f"[orchestrator] notify conversation={conversation_id}: {result}", flush=True)
     return result
@@ -69,6 +72,29 @@ def _where(e: Exception) -> str:
     f = frames[-1]
     return f"  [{f.filename.replace(chr(92), '/').split('/')[-1]}:{f.lineno} → {(f.line or '').strip()[:110]}]"
 
+# ------------------------------------------------------------------ tin nhắn gửi người dùng: KHÔNG lộ chi tiết kỹ thuật
+_PATH_RE = re.compile(r"`[^`\n]+\.(?:jsx?|tsx?|css|html|json|sql|ya?ml|py)`|\b(?:web|api|db)/[\w./\-\[\]]+")
+_RUN_RE = re.compile(r"\bRun\s*#?\d+\b", re.I)
+SAFE_FALLBACK = "Mình đã xử lý xong yêu cầu của bạn."
+
+
+def _public(text: str) -> str:
+    """Lớp chặn cuối: tin có mã run / đường dẫn file thì thay bằng câu an toàn."""
+    if _PATH_RE.search(text) or _RUN_RE.search(text):
+        return SAFE_FALLBACK
+    return text
+
+
+def _friendly_reason(e: Exception) -> str:
+    """Đổi lỗi kỹ thuật thành lý do dễ hiểu. Chi tiết thật vẫn nằm ở log và runs.error (cho admin)."""
+    m = str(e).lower()
+    if any(k in m for k in ("hạ tầng", "docker", "registry", "smoke")):
+        return "bản xem trước chưa khởi động được do sự cố hệ thống"
+    if "build" in m or "bản vá" in m:
+        return "thay đổi này làm website chưa chạy ổn dù mình đã thử sửa nhiều lần"
+    if "kế hoạch" in m:
+        return "mình chưa xác định rõ phần cần sửa"
+    return "có lỗi kỹ thuật khi áp dụng thay đổi"
 
 # ------------------------------------------------------------------ PHA 1: CHAT (chưa có web)
 def chat_turn(summary: str, spec: dict, messages: List[dict]) -> InterviewerOut:
@@ -170,6 +196,14 @@ def _develop(state: State, dev: Developer) -> None:
                 write_file(state.project_dir, path, code)
                 state.files[path] = code
 
+# Thêm hàm _run_test để thử lại Tester một lần khi gặp lỗi hạ tầng
+def _run_tester(state: State):
+    """Chạy Tester; lỗi hạ tầng (mạng/registry/khởi động chậm) được thử lại 1 lần trước khi bỏ cuộc."""
+    report = Tester().run(state, changed=list(state.files.keys()))
+    if report and not report.ok and any(e.file == '(hạ tầng)' for e in (report.errors or [])):
+        time.sleep(10)
+        report = Tester().run(state, changed=list(state.files.keys()))
+    return report
 
 def _test_and_fix(run_id: int, state: State, dev: Developer) -> None:
     """Build / chẩn đoán / sửa theo file có bằng chứng. Không sửa file ngẫu nhiên."""
@@ -177,7 +211,8 @@ def _test_and_fix(run_id: int, state: State, dev: Developer) -> None:
     previous_signature = None
     for rnd in range(config.MAX_FIX_ROUNDS + 1):
         _status(run_id, status='testing', current_agent='tester', retry_count=rnd)
-        report = Tester().run(state, changed=list(state.files.keys()))
+        # report = Tester().run(state, changed=list(state.files.keys()))
+        report = _run_tester(state)
         if report is None:
             raise RuntimeError('Tester không trả Report; kiểm tra agents/tester.py')
         state.report = report
@@ -340,6 +375,15 @@ def run_revise(run_id: int, base_run_id: int, conversation_id: int, spec_dict: d
         # 1) copy web cũ; nếu user đổi màu/font/tên shop thì CODE áp lại theme (không tốn LLM)
         _status(run_id, status="planning", current_agent="planner")
         copy_template(base_dir, state.project_dir)
+
+        # File hạ tầng LOCKED luôn lấy từ template mới nhất (run cũ có thể mang compose bản cũ)
+        tpl_dir = Path(meta["dir"])
+        compose_src = tpl_dir / "docker-compose.yml"
+        if not compose_src.is_file():
+            compose_src = tpl_dir / "files" / "docker-compose.yml"
+        if compose_src.is_file():
+            shutil.copy2(compose_src, state.project_dir / "docker-compose.yml")
+        
         before = snapshot(state.project_dir)
         state.theme = registry.resolve_design(state.spec, template)
         prev = Spec.model_validate(prev_spec_dict) if prev_spec_dict else None
@@ -376,16 +420,18 @@ def run_revise(run_id: int, base_run_id: int, conversation_id: int, spec_dict: d
                  for p in list_files(state.project_dir)]
         _post(f"/runs/{run_id}/files", {"files": files})
         _status(run_id, status="running", current_agent=None)
-        _say(conversation_id, Reviser().report(state, changed))
+        # _say(conversation_id, Reviser().report(state, changed))
+        _say(conversation_id, "Mình đã cập nhật website theo góp ý của bạn và kiểm tra bản xem trước thành công. "
+                              "Bạn xem kết quả ở khung Preview nhé, cần chỉnh thêm gì cứ nhắn mình.")
 
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
-        reason = str(e)[:300]
+        reason = _friendly_reason(e)
         restored = False
         if state is not None and state.build_started:
             restored = _restore_base(base_run_id)
         tail = (" Mình đã bật lại phiên bản web trước đó." if restored
                 else " Web hiện tại vẫn giữ nguyên." if state is None or not state.build_started
                 else " Bạn bấm “Bật lại web” ở bản trước trong mục Lịch sử nhé.")
-        _say(conversation_id, f"Mình chưa sửa được yêu cầu này: {reason}.{tail} Bạn thử mô tả cụ thể hơn hoặc chia nhỏ yêu cầu giúp mình nhé.")
+        _say(conversation_id, f"Mình chưa sửa được yêu cầu này vì {reason}.{tail} Bạn thử mô tả cụ thể hơn hoặc chia nhỏ yêu cầu giúp mình nhé.")
         _status(run_id, status="failed", error=(str(e) + _where(e))[:1500])

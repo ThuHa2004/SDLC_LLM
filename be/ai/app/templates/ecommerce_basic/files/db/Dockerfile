@@ -1,3 +1,4 @@
-FROM postgres:16-alpine
-# Mọi file .sql được chạy theo thứ tự tên file khi khởi tạo DB lần đầu
-COPY 01_init.sql 02_extra.sql 03_seed.sql /docker-entrypoint-initdb.d/
+FROM mysql:8.0
+# Nhúng sẵn SQL vào image (không cần bind mount). MySQL chạy theo thứ tự tên file.
+COPY *.sql /docker-entrypoint-initdb.d/
+CMD ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]

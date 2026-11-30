@@ -1,95 +1,70 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { api, formatVND } from '../api/client';
-import { useCart } from '../context/CartContext';
-import { useAuth } from '../context/AuthContext';
+import React, { useState } from 'react';
+import { Navigate } from 'react-router-dom';
+import api, { money } from '../api/client.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useCart } from '../context/CartContext.jsx';
 
 export default function Checkout() {
-  const { selectedItems: items, selectedSubtotal: subtotal, refresh } = useCart();
   const { user } = useAuth();
-  const nav = useNavigate();
-  const [cfg, setCfg] = useState({ shippingFee: 0, freeShipThreshold: 0, paymentMethods: [] });
-  const [f, setF] = useState({ shippingName: user?.fullName || '', shippingPhone: user?.phone || '', shippingAddress: user?.address || '', note: '' });
-  const [method, setMethod] = useState('cod');
-  const [card, setCard] = useState('');
-  const [code, setCode] = useState('');
-  const [coupon, setCoupon] = useState(null);
+  const { items, total, refresh } = useCart();
+  const [form, setForm] = useState({ address: '', phone: '', payment_method: 'cod' });
+  const [order, setOrder] = useState(null);
   const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
+  if (!user) return <Navigate to="/login" replace />;
 
-  useEffect(() => { api('/orders/config').then(setCfg).catch(() => {}); }, []);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-
-  const shipping = subtotal >= cfg.freeShipThreshold ? 0 : cfg.shippingFee;
-  const discount = coupon?.discount || 0;
-  const total = subtotal - discount + shipping;
-
-  const applyCoupon = async () => {
-    setErr('');
-    try { setCoupon(await api('/orders/coupon/validate', { method: 'POST', body: { code, subtotal } })); }
-    catch (e) { setCoupon(null); setErr(e.message); }
-  };
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   const submit = async (e) => {
-    e.preventDefault(); setErr(''); setBusy(true);
+    e.preventDefault();
+    setErr('');
     try {
-      const order = await api('/orders', { method: 'POST', body: { ...f, paymentMethod: method, couponCode: coupon?.code, productIds: items.map((i) => i.productId) } });
-      let payFailed = false;
-      if (method === 'card') {
-        try { await api(`/payments/${order.id}/pay`, { method: 'POST', body: { cardNumber: card } }); }
-        catch (pe) { payFailed = pe.message; }
-      }
+      const r = await api.post('/orders', form);
+      setOrder(r.data);
       await refresh();
-      nav('/orders', { state: { placed: order.id, payFailed } });
-    } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
+    } catch (ex) { setErr(ex.response?.data?.message || 'Lỗi đặt hàng'); }
   };
 
-  if (items.length === 0) return <div className="container page empty"><h2>Chưa có sản phẩm nào được chọn</h2><p>Quay lại giỏ hàng và tích chọn sản phẩm muốn thanh toán.</p><Link className="btn" to="/cart">Về giỏ hàng</Link></div>;
+  const payNow = async () => {
+    await api.post(`/payments/order/${order.id}/pay`);
+    setOrder({ ...order, paid: true });
+  };
+
+  if (order) {
+    return (
+      <div className="container">
+        <div className="panel">
+          <h2>Đặt hàng thành công 🎉</h2>
+          <p>Mã đơn: <strong>#{order.id}</strong> — Tổng: <span className="price">{money(order.total)}</span></p>
+          {order.payment_method === 'transfer' && !order.paid && (
+            <>
+              <p>Chuyển khoản (mô phỏng) đến STK 0000 000 000 — nội dung: <code>DH{order.id}</code></p>
+              <button className="btn" onClick={payNow}>Tôi đã chuyển khoản</button>
+            </>
+          )}
+          {order.paid && <p>✅ Đã ghi nhận thanh toán.</p>}
+          {order.payment_method === 'cod' && <p>Thanh toán khi nhận hàng (COD).</p>}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="container page">
-      <h1>Thanh toán</h1>
-      <form className="two-col" onSubmit={submit}>
-        <div className="stack">
-          {err && <div className="alert error">{err}</div>}
-          <div className="card">
-            <h3>Thông tin giao hàng</h3>
-            <div className="cols">
-              <div className="field"><label htmlFor="n">Người nhận</label><input id="n" required value={f.shippingName} onChange={set('shippingName')} /></div>
-              <div className="field"><label htmlFor="p">Số điện thoại</label><input id="p" required value={f.shippingPhone} onChange={set('shippingPhone')} /></div>
-            </div>
-            <div className="field"><label htmlFor="a">Địa chỉ</label><input id="a" required value={f.shippingAddress} onChange={set('shippingAddress')} /></div>
-            <div className="field"><label htmlFor="nt">Ghi chú</label><textarea id="nt" value={f.note} onChange={set('note')} /></div>
-          </div>
-
-          <div className="card">
-            <h3>Phương thức thanh toán</h3>
-            {cfg.paymentMethods.map((m) => (
-              <label key={m.id} className={`option ${method === m.id ? 'on' : ''}`}>
-                <input type="radio" name="method" checked={method === m.id} onChange={() => setMethod(m.id)} />
-                <span>{m.label}{method === m.id && m.info && <><br /><span className="muted">{m.info}. Nội dung chuyển khoản: số điện thoại của bạn.</span></>}</span>
-              </label>
-            ))}
-            {method === 'card' && (
-              <div className="field"><label htmlFor="cd">Số thẻ (thử: 4242 4242 4242 4242)</label>
-                <input id="cd" required inputMode="numeric" value={card} onChange={(e) => setCard(e.target.value)} /></div>
-            )}
-          </div>
-        </div>
-
-        <div className="summary">
-          <h3>Đơn hàng ({items.length} sản phẩm)</h3>
-          {items.map((i) => <div className="line" key={i.productId}><span>{i.name} × {i.quantity}</span><span>{formatVND(i.unitPrice * i.quantity)}</span></div>)}
-          <div className="row" style={{ margin: '14px 0' }}>
-            <input placeholder="Mã giảm giá" value={code} onChange={(e) => { setCode(e.target.value); setCoupon(null); }} aria-label="Mã giảm giá" />
-            <button type="button" className="btn ghost" onClick={applyCoupon} disabled={!code}>Áp dụng</button>
-          </div>
-          <div className="line"><span>Tạm tính</span><span>{formatVND(subtotal)}</span></div>
-          {discount > 0 && <div className="line"><span>Giảm giá ({coupon.code})</span><span>−{formatVND(discount)}</span></div>}
-          <div className="line"><span>Phí vận chuyển</span><span>{shipping ? formatVND(shipping) : 'Miễn phí'}</span></div>
-          <div className="line total"><span>Tổng cộng</span><span>{formatVND(total)}</span></div>
-          <button className="btn block" style={{ marginTop: 14 }} disabled={busy}>{busy ? 'Đang xử lý...' : 'Đặt hàng'}</button>
-        </div>
+    <div className="container">
+      <h2>Thanh toán</h2>
+      <form className="panel" onSubmit={submit}>
+        <p>{items.length} sản phẩm — Tổng: <span className="price">{money(total)}</span></p>
+        <label>Địa chỉ giao hàng</label>
+        <input required value={form.address} onChange={set('address')} />
+        <label>Số điện thoại</label>
+        <input required value={form.phone} onChange={set('phone')} />
+        <label>Phương thức thanh toán</label>
+        <select value={form.payment_method} onChange={set('payment_method')}>
+          <option value="cod">Thanh toán khi nhận hàng (COD)</option>
+          <option value="transfer">Chuyển khoản (mô phỏng)</option>
+        </select>
+        {err && <p className="error">{err}</p>}
+        <br />
+        <button className="btn" disabled={!items.length}>Đặt hàng</button>
       </form>
     </div>
   );

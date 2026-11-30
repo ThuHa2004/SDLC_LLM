@@ -1,33 +1,27 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { api, getToken, setToken } from '../api/client';
+// [LOCKED] Đăng nhập / đăng ký / đăng xuất, lưu token ở localStorage
+import React, { createContext, useContext, useState } from 'react';
+import api from '../api/client.js';
 
-const AuthContext = createContext(null);
-export const useAuth = () => useContext(AuthContext);
+const Ctx = createContext(null);
+export const useAuth = () => useContext(Ctx);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(!!getToken());
+  const [user, setUser] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('user')); } catch (e) { return null; }
+  });
 
-  useEffect(() => {
-    if (!getToken()) return;
-    api('/auth/me').then(setUser).catch(() => setToken(null)).finally(() => setLoading(false));
-  }, []);
+  const save = (data) => {
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    setUser(data.user);
+  };
+  const login = async (email, password) => save((await api.post('/auth/login', { email, password })).data);
+  const register = async (name, email, password) => save((await api.post('/auth/register', { name, email, password })).data);
+  const logout = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    setUser(null);
+  };
 
-  const login = useCallback(async (email, password) => {
-    const d = await api('/auth/login', { method: 'POST', body: { email, password } });
-    setToken(d.token); setUser(d.user); return d.user;
-  }, []);
-
-  const register = useCallback(async (form) => {
-    const d = await api('/auth/register', { method: 'POST', body: form });
-    setToken(d.token); setUser(d.user); return d.user;
-  }, []);
-
-  const logout = useCallback(() => { setToken(null); setUser(null); }, []);
-
-  return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, setUser, isAdmin: user?.role === 'admin' }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <Ctx.Provider value={{ user, login, register, logout, isAdmin: user?.role === 'admin' }}>{children}</Ctx.Provider>;
 }

@@ -1,24 +1,17 @@
+// [LOCKED] Khởi động: chờ DB, tạo admin mặc định (admin@shop.local / admin123), mở cổng 4000
+const bcrypt = require('bcryptjs');
 const app = require('./app');
-const { pool } = require('./db');
+const pool = require('./db');
 
-const PORT = process.env.PORT || 4000;
-
-async function waitForDb(retries = 20) {
-  for (let i = 1; i <= retries; i++) {
-    try {
-      await pool.query('SELECT 1');
-      return;
-    } catch (e) {
-      console.log(`Chờ database... (${i}/${retries})`);
-      await new Promise((r) => setTimeout(r, 2000));
-    }
+(async () => {
+  for (let i = 0; i < 40; i++) {
+    try { await pool.query('SELECT 1'); break; } catch (e) { await new Promise((r) => setTimeout(r, 2000)); }
   }
-  throw new Error('Không kết nối được database');
-}
-
-waitForDb()
-  .then(() => app.listen(PORT, () => console.log(`API chạy tại http://localhost:${PORT}`)))
-  .catch((e) => {
-    console.error(e.message);
-    process.exit(1);
-  });
+  const [rows] = await pool.query("SELECT id FROM users WHERE email='admin@shop.local'");
+  if (!rows.length) {
+    await pool.query("INSERT INTO users(email,password_hash,name,role) VALUES (?,?,?,'admin')", [
+      'admin@shop.local', await bcrypt.hash('admin123', 10), 'Quản trị viên',
+    ]);
+  }
+  app.listen(4000, '0.0.0.0', () => console.log('api :4000'));
+})().catch((e) => { console.error(e); process.exit(1); });

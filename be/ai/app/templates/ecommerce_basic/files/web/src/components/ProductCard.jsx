@@ -1,36 +1,26 @@
+import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { formatVND, FALLBACK_IMG } from '../api/client';
-import { useCart } from '../context/CartContext';
+import { money } from '../api/client.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useCart } from '../context/CartContext.jsx';
 
-export default function ProductCard({ product: p }) {
-  const { add, buyNow } = useCart();
+export default function ProductCard({ p }) {
+  const { user } = useAuth();
+  const { add } = useCart();
   const nav = useNavigate();
-  const onSale = p.salePrice != null;
-  const out = p.stock <= 0;
-  const pct = onSale ? Math.round((1 - p.salePrice / p.price) * 100) : 0;
-
-  const addToCart = () => add(p, 1).catch((e) => alert(e.message));
-  const onBuy = async () => {
-    try { await buyNow(p, 1); nav('/checkout'); } catch (e) { alert(e.message); }
+  const buy = async () => {
+    if (!user) return nav('/login');
+    await add(p.id, 1);
   };
-
   return (
-    <article className="pcard">
-      <Link to={`/products/${p.slug}`} className="img">
-        <img src={p.imageUrl || FALLBACK_IMG} alt={p.name} loading="lazy" onError={(e) => (e.currentTarget.src = FALLBACK_IMG)} />
-        {out ? <span className="tag out">Hết hàng</span> : onSale && <span className="tag">-{pct}%</span>}
-      </Link>
+    <div className="card">
+      <Link to={`/products/${p.id}`}><img src={p.image_url || ''} alt={p.name} /></Link>
       <div className="body">
-        <Link to={`/products/${p.slug}`} className="name">{p.name}</Link>
-        {p.rating && <span className="stars">★ {p.rating} <span className="muted">({p.reviewCount})</span></span>}
-        <div className={`price ${onSale ? 'sale' : ''}`}>
-          {formatVND(p.finalPrice)}{onSale && <span className="old">{formatVND(p.price)}</span>}
-        </div>
-        <div className="actions">
-          <button className="btn sm ghost" disabled={out} onClick={addToCart}>Thêm vào giỏ</button>
-          <button className="btn sm" disabled={out} onClick={onBuy}>{out ? 'Hết hàng' : 'Mua ngay'}</button>
-        </div>
+        <Link to={`/products/${p.id}`}><strong>{p.name}</strong></Link>
+        <span className="muted">{p.category_name}</span>
+        <span className="price">{money(p.price)}</span>
+        <button className="btn small" onClick={buy}>Thêm vào giỏ</button>
       </div>
-    </article>
+    </div>
   );
 }

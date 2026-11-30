@@ -2,41 +2,47 @@ services:
   db:
     build: ./db
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-shop}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop_pass}
-      POSTGRES_DB: ${POSTGRES_DB:-shop}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASS:-rootpass}
+      MYSQL_DATABASE: ${DB_NAME:-shop}
     volumes:
-      - pgdata:/var/lib/postgresql/data
-    ports:
-      - "${DB_PORT:-5432}:5432"
+      - db_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shop} -d ${POSTGRES_DB:-shop}"]
-      interval: 5s
+      # 127.0.0.1 (TCP) thay vì localhost (socket): server tạm lúc init không có TCP nên không báo healthy giả
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 3s
       timeout: 5s
-      retries: 10
+      retries: 40
+      start_period: 10s
+    mem_limit: 512m
 
   api:
     build: ./api
+    init: true            # PID 1 chuyển tiếp SIGTERM, tắt nhanh, hết exit 137
     environment:
-      PORT: 4000
-      DATABASE_URL: postgres://${POSTGRES_USER:-shop}:${POSTGRES_PASSWORD:-shop_pass}@db:5432/${POSTGRES_DB:-shop}
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
-      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
-      SHIPPING_FEE: ${SHIPPING_FEE:-30000}
-      FREE_SHIP_THRESHOLD: ${FREE_SHIP_THRESHOLD:-500000}
-      BANK_INFO: ${BANK_INFO:-Vietcombank - 0123456789 - CÔNG TY ABC}
-    ports:
-      - "${API_PORT:-4000}:4000"
+      DB_HOST: db
+      DB_USER: root
+      DB_PASS: ${DB_ROOT_PASS:-rootpass}
+      DB_NAME: ${DB_NAME:-shop}
+      JWT_SECRET: ${JWT_SECRET:-change-me}
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(4000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    mem_limit: 256m
 
   web:
     build: ./web
     ports:
-      - "${WEB_PORT:-3000}:80"
+      - "${PORT_WEB:-7000}:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    mem_limit: 128m
 
 volumes:
-  pgdata:
+  db_data:

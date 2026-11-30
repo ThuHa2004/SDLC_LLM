@@ -1,40 +1,41 @@
-import { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext.jsx';
 
 export default function Login() {
   const { login, register } = useAuth();
   const nav = useNavigate();
-  const loc = useLocation();
   const [mode, setMode] = useState('login');
-  const [f, setF] = useState({ fullName: '', email: '', phone: '', password: '' });
+  const [f, setF] = useState({ name: '', email: '', password: '' });
   const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   const submit = async (e) => {
-    e.preventDefault(); setErr(''); setBusy(true);
+    e.preventDefault();
+    setErr('');
     try {
-      const u = mode === 'login' ? await login(f.email, f.password) : await register(f);
-      nav(loc.state?.from || (u.role === 'admin' ? '/admin' : '/'), { replace: true });
-    } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
+      if (mode === 'login') await login(f.email, f.password);
+      else await register(f.name, f.email, f.password);
+      nav('/');
+    } catch (ex) { setErr(ex.response?.data?.message || 'Có lỗi xảy ra'); }
   };
 
   return (
-    <div className="container page" style={{ maxWidth: 440 }}>
-      <div className="tabs">
-        <button className={mode === 'login' ? 'active' : ''} onClick={() => setMode('login')}>Đăng nhập</button>
-        <button className={mode === 'register' ? 'active' : ''} onClick={() => setMode('register')}>Tạo tài khoản</button>
-      </div>
-      <form className="card" onSubmit={submit}>
-        {err && <div className="alert error">{err}</div>}
-        {mode === 'register' && (<>
-          <div className="field"><label htmlFor="fn">Họ và tên</label><input id="fn" required value={f.fullName} onChange={set('fullName')} /></div>
-          <div className="field"><label htmlFor="ph">Số điện thoại</label><input id="ph" value={f.phone} onChange={set('phone')} /></div>
-        </>)}
-        <div className="field"><label htmlFor="em">Email</label><input id="em" type="email" required value={f.email} onChange={set('email')} /></div>
-        <div className="field"><label htmlFor="pw">Mật khẩu</label><input id="pw" type="password" required minLength={6} value={f.password} onChange={set('password')} /></div>
-        <button className="btn block" disabled={busy}>{mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</button>
+    <div className="container" style={{ maxWidth: 420 }}>
+      <form className="panel" onSubmit={submit}>
+        <h2>{mode === 'login' ? 'Đăng nhập' : 'Đăng ký'}</h2>
+        {mode === 'register' && (<><label>Họ tên</label><input value={f.name} onChange={set('name')} /></>)}
+        <label>Email</label>
+        <input type="email" required value={f.email} onChange={set('email')} />
+        <label>Mật khẩu</label>
+        <input type="password" required minLength={6} value={f.password} onChange={set('password')} />
+        {err && <p className="error">{err}</p>}
+        <br />
+        <button className="btn">{mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</button>{' '}
+        <button type="button" className="btn secondary" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
+          {mode === 'login' ? 'Chưa có tài khoản?' : 'Đã có tài khoản?'}
+        </button>
+        <p className="muted" style={{ fontSize: 12 }}>Demo admin: admin@shop.local / admin123</p>
       </form>
     </div>
   );

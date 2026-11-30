@@ -1,16 +1,13 @@
-# Gắn các "skill" của trình sinh mã với từng phần của template
-bindings:
-  - skill: backend-api
-    paths: [files/api/routes, files/api/middlewares]
-    notes: Thêm endpoint mới vào routes/custom/<ten>.js (tự được nạp tại /api/custom/<ten>).
-  - skill: database
-    paths: [files/db]
-    notes: Thêm bảng/cột mới bằng file SQL mới (04_*.sql) và khai báo trong files/db/Dockerfile.
-  - skill: frontend-ui
-    paths: [files/web/src/pages, files/web/src/components, files/web/src/custom]
-    notes: Trang mới đặt trong src/custom hoặc src/pages rồi đăng ký route trong App.jsx.
-  - skill: theming
-    paths: [files/web/src/theme]
-    notes: Đổi màu, font, bo góc ở theme.css và đồng bộ tokens.json.
-  - skill: devops
-    paths: [files/docker-compose.yml, files/api/Dockerfile, files/web/Dockerfile, files/web/nginx.conf]
+# Gợi ý skill design mặc định theo loại hình kinh doanh (khi user KHÔNG nói rõ phong cách)
+default_design: minimal
+by_business_type:
+  cafe: coffee_warm
+  "quán cà phê": coffee_warm
+  "trà sữa": vibrant
+  "công nghệ": tech_neon
+  "điện thoại": tech_neon
+  "laptop": tech_neon
+  "thời trang": vibrant
+  "giày": vibrant
+  "sách": minimal
+  "nội thất": minimal

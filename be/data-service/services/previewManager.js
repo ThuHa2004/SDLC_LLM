@@ -3,6 +3,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const runModel = require('../models/runModel');
+const pool = require('../db');
 
 const OUTPUTS = process.env.OUTPUTS_DIR || '/app/outputs';
 const PORT_MIN = Number.parseInt(process.env.PREVIEW_PORT_MIN || '7000', 10);
@@ -13,12 +14,19 @@ const projectDir = (runId) => path.join(OUTPUTS, projectName(runId));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const tail = (value, n = 6000) => String(value || '').slice(-n);
 
+// Sửa không cho biến của Studi lọt vào compose
+const SECRET_ENV = /^(DB_|MYSQL_|JWT_|INTERNAL_|ADMIN_|DEEPSEEK|AI_URL|PORT_WEB$|COMPOSE_)/;
+const cleanEnv = () => Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => !SECRET_ENV.test(k))
+);
+
 function sh(args, opts = {}) {
   return new Promise((resolve) => {
     execFile('docker', args, {
       maxBuffer: 20 * 1024 * 1024,
       timeout: opts.timeout ?? 900000,
       cwd: opts.cwd,
+      env: cleanEnv(),            // <-- thêm dòng này
     }, (err, stdout, stderr) => resolve({
       ok: !err,
       code: err?.code ?? 0,
@@ -84,8 +92,45 @@ async function stopAllExcept(exceptId) {
   }
 }
 
-async function allocatePort(skip = new Set()) {
-  const used = new Set([...(await runModel.usedPorts()).map(Number), ...(await usedHostPorts()), ...skip]);
+async function conversationOf(runId) {
+  const [rows] = await pool.query('SELECT conversation_id FROM runs WHERE id = ?', [runId]);
+  return rows[0]?.conversation_id ?? null;
+}
+
+async function savedPort(convId) {
+  const [rows] = await pool.query('SELECT preview_port FROM conversations WHERE id = ?', [convId]);
+  return Number(rows[0]?.preview_port) || null;
+}
+
+async function saveConvPort(convId, port) {
+  await pool.query('UPDATE conversations SET preview_port = ? WHERE id = ?', [port, convId]);
+}
+
+// Cổng đã được hội thoại KHÁC giữ chỗ (kể cả khi web của nó đang tắt)
+async function reservedPorts(exceptConvId) {
+  const [rows] = await pool.query(
+    'SELECT preview_port FROM conversations WHERE preview_port IS NOT NULL AND id <> ?',
+    [exceptConvId ?? 0]);
+  return new Set(rows.map((r) => Number(r.preview_port)));
+}
+
+// Tắt mọi run khác của CÙNG hội thoại để nhả cổng
+async function stopSiblings(convId, runId) {
+  const [rows] = await pool.query(
+    'SELECT id, status FROM runs WHERE conversation_id = ? AND id <> ?', [convId, runId]);
+  const existing = new Set(await listPreviewProjects());
+  for (const r of rows) {
+    if (!existing.has(projectName(r.id))) continue;
+    await removeProject(projectName(r.id));
+    if (['running', 'starting'].includes(r.status)) {
+      await runModel.update(r.id, { status: 'stopped', port: null });
+    }
+  }
+}
+
+async function allocatePort(skip = new Set(), convId = null) {
+  const reserved = await reservedPorts(convId);
+  const used = new Set([...(await runModel.usedPorts()).map(Number), ...(await usedHostPorts()), ...reserved, ...skip]);
   for (let p = PORT_MIN; p <= PORT_MAX; p++) if (!used.has(p)) return p;
   throw new Error('Hết cổng preview trống');
 }
@@ -151,14 +196,15 @@ function parseErrors(log) {
   return errors;
 }
 
-async function waitHttp(url, seconds) {
+// Sửa waiteHttp để đợi container thật sự healthy
+async function waitHttp(url, seconds, accept = (s) => s >= 200 && s < 400) {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(2500), redirect: 'manual' });
-      if (response.status >= 200 && response.status < 400) return true;
+      const r = await fetch(url, { signal: AbortSignal.timeout(2500), redirect: 'manual' });
+      if (accept(r.status)) return true;
     } catch (_) { /* retry */ }
-    await sleep(3000);
+    await sleep(2000);
   }
   return false;
 }
@@ -169,23 +215,32 @@ async function buildAndStart(runId) {
     return { ok: false, errors: [{ file: 'docker-compose.yml', message: 'Không tìm thấy docker-compose.yml' }], log: '' };
   }
   try {
-    // await stopAllExcept(runId);
-    // Reuse the same named volumes and persistent .env during repair cycles.
+    // Mỗi cuộc trò chuyện dùng 1 cổng cố định: tắt các run khác của hội thoại để nhả cổng.
+    const convId = await conversationOf(runId);
+    if (convId) await stopSiblings(convId, runId);
     await removeProject(projectName(runId));
+
     const skip = new Set();
-    let port = await allocatePort(skip);
+    let port = convId ? await savedPort(convId) : null;
+    if (port && (await usedHostPorts()).has(port)) port = null;   // cổng bị tiến trình lạ chiếm
+    if (!port) port = await allocatePort(skip, convId);
+
     let up;
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (convId) await saveConvPort(convId, port);
       writeEnv(runId, port);
       await runModel.update(runId, { port, project_name: projectName(runId), status: 'starting' });
-      up = await sh(['compose', '-p', projectName(runId), 'up', '-d', '--build'], { cwd: dir, timeout: 900000 });
+      up = await sh(['compose', '-p', projectName(runId), 'up', '-d', '--build',
+                     '--wait', '--wait-timeout', '120'], { cwd: dir, timeout: 900000 });
       if (up.ok || !PORT_ERROR.test(up.out)) break;
       skip.add(port);
       await removeProject(projectName(runId));
-      if (attempt < 2) port = await allocatePort(skip);
+      if (attempt < 2) port = await allocatePort(skip, convId);
     }
     if (!up.ok) {
-      const fullLog = `${up.errorMessage || ''}\n${up.out}`;
+      const diag = await sh(['compose', '-p', projectName(runId), 'logs', '--tail', '80', 'api', 'db'],
+                        { cwd: dir, timeout: 30000 });
+      const fullLog = `${up.errorMessage || ''}\n${up.out}\n${diag.out}`;
       console.error('[preview] Docker build/up failed:', JSON.stringify({
         runId, exitCode: up.code, signal: up.signal, killed: up.killed,
         errorMessage: up.errorMessage, tail: tail(up.out, 12000)
@@ -195,11 +250,13 @@ async function buildAndStart(runId) {
         : parseErrors(fullLog);
       return { ok: false, errors, log: tail(fullLog, 12000) };
     }
-    const urls = [`http://host.docker.internal:${port}`, `http://172.17.0.1:${port}`];
-    let healthy = false;
-    for (const url of urls) {
-      if (await waitHttp(url, 45)) { healthy = true; break; }
-    }
+
+    const bases = [`http://host.docker.internal:${port}`, `http://172.17.0.1:${port}`];
+    let base = null;
+    for (const b of bases) { if (await waitHttp(b + '/', 45)) { base = b; break; } }
+    // Nginx lên chưa đủ: phải thấy API sau nginx trả lời (không 5xx).
+    const healthy = !!base && await waitHttp(base + '/api/products', 60, (s) => s < 500);
+
     if (!healthy) {
       const logs = await sh(['compose', '-p', projectName(runId), 'logs', '--tail', '150'], { cwd: dir });
       const combined = `${up.out}\n${logs.out}\nPreview HTTP health check failed at port ${port}`;

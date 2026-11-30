@@ -1,67 +1,31 @@
+// [LOCKED] POST /register, POST /login, GET /me
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
-const { query } = require('../db');
-const { auth, signToken } = require('../middlewares/auth');
-const { asyncHandler, HttpError } = require('../middlewares/errorHandler');
+const pool = require('../db');
+const auth = require('../middlewares/auth');
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-const PUBLIC = 'id, email, full_name, phone, address, role, created_at';
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// Đăng ký
-router.post('/register', asyncHandler(async (req, res) => {
-  const { email, password, fullName, phone } = req.body;
-  if (!EMAIL_RE.test(email || '')) throw new HttpError(400, 'Email không hợp lệ');
-  if (!password || password.length < 6) throw new HttpError(400, 'Mật khẩu tối thiểu 6 ký tự');
-  if (!fullName || !fullName.trim()) throw new HttpError(400, 'Vui lòng nhập họ tên');
-  const exists = await query('SELECT 1 FROM users WHERE email = $1', [email.toLowerCase()]);
-  if (exists.rows.length) throw new HttpError(409, 'Email đã được đăng ký');
-  const hash = await bcrypt.hash(password, 10);
-  const { rows } = await query(
-    `INSERT INTO users (email, password_hash, full_name, phone) VALUES ($1,$2,$3,$4) RETURNING ${PUBLIC}`,
-    [email.toLowerCase(), hash, fullName.trim(), phone || null]
-  );
-  res.status(201).json({ token: signToken(rows[0]), user: rows[0] });
+router.post('/register', wrap(async (req, res) => {
+  const { email, password, name } = req.body || {};
+  if (!email || !password || password.length < 6) return res.status(400).json({ message: 'Email và mật khẩu (>= 6 ký tự) là bắt buộc' });
+  const [ex] = await pool.query('SELECT id FROM users WHERE email=?', [email]);
+  if (ex.length) return res.status(409).json({ message: 'Email đã tồn tại' });
+  const [r] = await pool.query("INSERT INTO users(email,password_hash,name,role) VALUES (?,?,?,'customer')", [
+    email, await bcrypt.hash(password, 10), name || email.split('@')[0],
+  ]);
+  const user = { id: r.insertId, email, name: name || email.split('@')[0], role: 'customer' };
+  res.status(201).json({ token: auth.sign(user), user });
 }));
 
-// Đăng nhập
-router.post('/login', asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
-  const { rows } = await query('SELECT * FROM users WHERE email = $1', [(email || '').toLowerCase()]);
+router.post('/login', wrap(async (req, res) => {
+  const { email, password } = req.body || {};
+  const [rows] = await pool.query('SELECT * FROM users WHERE email=?', [email || '']);
   const u = rows[0];
-  if (!u || !(await bcrypt.compare(password || '', u.passwordHash))) {
-    throw new HttpError(401, 'Email hoặc mật khẩu không đúng');
-  }
-  delete u.passwordHash;
-  res.json({ token: signToken(u), user: u });
+  if (!u || !(await bcrypt.compare(password || '', u.password_hash))) return res.status(401).json({ message: 'Sai email hoặc mật khẩu' });
+  const user = { id: u.id, email: u.email, name: u.name, role: u.role };
+  res.json({ token: auth.sign(user), user });
 }));
 
-// Thông tin cá nhân
-router.get('/me', auth, asyncHandler(async (req, res) => {
-  const { rows } = await query(`SELECT ${PUBLIC} FROM users WHERE id = $1`, [req.user.id]);
-  if (!rows[0]) throw new HttpError(404, 'Không tìm thấy tài khoản');
-  res.json(rows[0]);
-}));
-
-router.put('/me', auth, asyncHandler(async (req, res) => {
-  const { fullName, phone, address } = req.body;
-  if (!fullName || !fullName.trim()) throw new HttpError(400, 'Vui lòng nhập họ tên');
-  const { rows } = await query(
-    `UPDATE users SET full_name=$1, phone=$2, address=$3 WHERE id=$4 RETURNING ${PUBLIC}`,
-    [fullName.trim(), phone || null, address || null, req.user.id]
-  );
-  res.json(rows[0]);
-}));
-
-// Đổi mật khẩu
-router.put('/password', auth, asyncHandler(async (req, res) => {
-  const { oldPassword, newPassword } = req.body;
-  if (!newPassword || newPassword.length < 6) throw new HttpError(400, 'Mật khẩu mới tối thiểu 6 ký tự');
-  const { rows } = await query('SELECT password_hash FROM users WHERE id=$1', [req.user.id]);
-  if (!(await bcrypt.compare(oldPassword || '', rows[0].passwordHash))) {
-    throw new HttpError(400, 'Mật khẩu hiện tại không đúng');
-  }
-  await query('UPDATE users SET password_hash=$1 WHERE id=$2', [await bcrypt.hash(newPassword, 10), req.user.id]);
-  res.json({ message: 'Đã đổi mật khẩu' });
-}));
+router.get('/me', auth, (req, res) => res.json({ user: req.user }));
 
 module.exports = router;
