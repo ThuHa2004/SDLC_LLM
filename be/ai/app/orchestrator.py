@@ -54,11 +54,12 @@ def _post(path: str, payload: dict) -> bool:
 def _status(run_id: int, **fields) -> None:
     _post(f"/runs/{run_id}/status", fields)
 
+SAFE_FALLBACK = "Mình đã xử lý xong yêu cầu của bạn."
 
-def _say(conversation_id: int, content: str) -> bool:
+def _say(conversation_id: int, content: str, fallback: str = SAFE_FALLBACK) -> bool:
     result = _post(
         f"/conversations/{conversation_id}/messages",
-        {"role": "assistant", "content": _public(content)},
+        {"role": "assistant", "content": _public(content, fallback)},
     )
     print(f"[orchestrator] notify conversation={conversation_id}: {result}", flush=True)
     return result
@@ -75,13 +76,12 @@ def _where(e: Exception) -> str:
 # ------------------------------------------------------------------ tin nhắn gửi người dùng: KHÔNG lộ chi tiết kỹ thuật
 _PATH_RE = re.compile(r"`[^`\n]+\.(?:jsx?|tsx?|css|html|json|sql|ya?ml|py)`|\b(?:web|api|db)/[\w./\-\[\]]+")
 _RUN_RE = re.compile(r"\bRun\s*#?\d+\b", re.I)
-SAFE_FALLBACK = "Mình đã xử lý xong yêu cầu của bạn."
 
 
-def _public(text: str) -> str:
+def _public(text: str, fallback: str = SAFE_FALLBACK) -> str:
     """Lớp chặn cuối: tin có mã run / đường dẫn file thì thay bằng câu an toàn."""
     if _PATH_RE.search(text) or _RUN_RE.search(text):
-        return SAFE_FALLBACK
+        return fallback
     return text
 
 
@@ -322,27 +322,80 @@ def run_generate(run_id: int, spec_dict: dict, template: str = "ecommerce_basic"
 
 
 # ------------------------------------------------------------------ PHA 3b: SỬA WEB ĐÃ TẠO
-def _revise_plan_with_retry(state: State, reviser: Reviser, base_plan: Optional[dict]) -> Plan:
-    errors: List[str] = []
-    for _ in range(3):
-        plan = reviser.plan(state, base_plan, errors=errors or None)
-        errors = validator.validate_plan(plan, state.manifest, state.project_dir)
-        # Với yêu cầu sửa một chức năng nhỏ, không chấp nhận Plan tràn sang hàng chục file.
-        req = (state.change_request or "").lower()
-        small_fix = any(k in req for k in ("nút", "button", "thêm vào giỏ", "mua ngay", "lỗi click", "bấm không"))
-        if small_fix:
-            if not plan.all_paths():
-                errors.append("Yêu cầu sửa lỗi chức năng nhưng Plan không chọn file nào để sửa")
-            if plan.db_changes:
-                errors.append("Không thay đổi DB chỉ để sửa lỗi nút nếu không có bằng chứng cần DB")
-            # Không được thay chủ đề trang / theme trong bản vá giỏ hàng.
-            disallowed = {"web/src/pages/Home.jsx", "web/src/components/Footer.jsx", "web/src/theme/theme.css", "web/src/theme/tokens.json"}
-            if any(p in disallowed for p in plan.all_paths()):
-                errors.append("Không chỉnh Home/Footer/theme trong yêu cầu sửa nút")
-        if not errors:
-            return plan
-    raise RuntimeError("Không lập được kế hoạch sửa hợp lệ: " + "; ".join(errors))
+# def _revise_plan_with_retry(state: State, reviser: Reviser, base_plan: Optional[dict]) -> Plan:
+#     errors: List[str] = []
+#     for _ in range(3):
+#         plan = reviser.plan(state, base_plan, errors=errors or None)
+#         errors = validator.validate_plan(plan, state.manifest, state.project_dir)
+#         # Với yêu cầu sửa một chức năng nhỏ, không chấp nhận Plan tràn sang hàng chục file.
+#         req = (state.change_request or "").lower()
+#         small_fix = any(k in req for k in ("nút", "button", "thêm vào giỏ", "mua ngay", "lỗi click", "bấm không"))
+#         if small_fix:
+#             if not plan.all_paths():
+#                 errors.append("Yêu cầu sửa lỗi chức năng nhưng Plan không chọn file nào để sửa")
+#             if plan.db_changes:
+#                 errors.append("Không thay đổi DB chỉ để sửa lỗi nút nếu không có bằng chứng cần DB")
+#             # Không được thay chủ đề trang / theme trong bản vá giỏ hàng.
+#             disallowed = {"web/src/pages/Home.jsx", "web/src/components/Footer.jsx", "web/src/theme/theme.css", "web/src/theme/tokens.json"}
+#             if any(p in disallowed for p in plan.all_paths()):
+#                 errors.append("Không chỉnh Home/Footer/theme trong yêu cầu sửa nút")
+#         if not errors:
+#             return plan
+#     raise RuntimeError("Không lập được kế hoạch sửa hợp lệ: " + "; ".join(errors))
 
+def _revise_plan_with_retry(
+    state: State,
+    reviser: Reviser,
+    base_plan: Optional[dict]
+) -> Plan:
+    """
+    Lập kế hoạch chỉnh sửa website theo yêu cầu người dùng.
+
+    - Cho phép Reviser lựa chọn file phù hợp với yêu cầu.
+    - Kiểm tra Plan theo Manifest và Validator.
+    - Không cấm cứng Home, Footer hoặc theme.
+    - Thử lại tối đa 3 lần nếu Plan không hợp lệ.
+    """
+
+    errors: List[str] = []
+
+    for attempt in range(3):
+
+        # Reviser lập kế hoạch dựa trên yêu cầu và lỗi trước đó
+        plan = reviser.plan(
+            state,
+            base_plan,
+            errors=errors or None
+        )
+
+        # Kiểm tra tính hợp lệ của kế hoạch
+        errors = validator.validate_plan(
+            plan,
+            state.manifest,
+            state.project_dir
+        )
+
+        # Plan hợp lệ
+        if not errors:
+            print(
+                f"[orchestrator] Revision plan accepted "
+                f"at attempt {attempt + 1}: "
+                f"{plan.all_paths()}",
+                flush=True
+            )
+            return plan
+
+        # Ghi log nếu Plan chưa hợp lệ
+        print(
+            f"[orchestrator] Revision plan rejected "
+            f"at attempt {attempt + 1}: {errors}",
+            flush=True
+        )
+
+    raise RuntimeError(
+        "Không lập được kế hoạch sửa hợp lệ: "
+        + "; ".join(errors)
+    )
 
 def _theme_inputs(s: Optional[Spec]):
     return None if s is None else (s.design.model_dump(), s.site_name, s.tagline, s.description, s.business_type)
@@ -395,6 +448,9 @@ def run_revise(run_id: int, base_run_id: int, conversation_id: int, spec_dict: d
         plan_json = state.plan.model_dump()
         plan_json.update({"revision_of": base_run_id, "change_request": change_request})
         _status(run_id, plan=plan_json, current_agent="developer", status="coding")
+        note = Reviser().explain_plan(state)
+        if note:
+            _say(conversation_id, note, fallback="Mình đã xem xong và đang bắt đầu chỉnh sửa.")
 
         # 3) Developer + Tester dùng lại y nguyên
         dev = Developer()
@@ -420,9 +476,10 @@ def run_revise(run_id: int, base_run_id: int, conversation_id: int, spec_dict: d
                  for p in list_files(state.project_dir)]
         _post(f"/runs/{run_id}/files", {"files": files})
         _status(run_id, status="running", current_agent=None)
-        # _say(conversation_id, Reviser().report(state, changed))
-        _say(conversation_id, "Mình đã cập nhật website theo góp ý của bạn và kiểm tra bản xem trước thành công. "
-                              "Bạn xem kết quả ở khung Preview nhé, cần chỉnh thêm gì cứ nhắn mình.")
+        # _say(conversation_id, "Mình đã cập nhật website theo góp ý của bạn và kiểm tra bản xem trước thành công. "
+        #                       "Bạn xem kết quả ở khung Preview nhé, cần chỉnh thêm gì cứ nhắn mình.")
+        _say(conversation_id, Reviser().report(state, changed),
+             fallback="Mình đã cập nhật website theo góp ý của bạn. Bạn xem lại ở khung Preview nhé.")
 
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
@@ -433,5 +490,14 @@ def run_revise(run_id: int, base_run_id: int, conversation_id: int, spec_dict: d
         tail = (" Mình đã bật lại phiên bản web trước đó." if restored
                 else " Web hiện tại vẫn giữ nguyên." if state is None or not state.build_started
                 else " Bạn bấm “Bật lại web” ở bản trước trong mục Lịch sử nhé.")
-        _say(conversation_id, f"Mình chưa sửa được yêu cầu này vì {reason}.{tail} Bạn thử mô tả cụ thể hơn hoặc chia nhỏ yêu cầu giúp mình nhé.")
-        _status(run_id, status="failed", error=(str(e) + _where(e))[:1500])
+        # _say(conversation_id, f"Mình chưa sửa được yêu cầu này vì {reason}.{tail} Bạn thử mô tả cụ thể hơn hoặc chia nhỏ yêu cầu giúp mình nhé.")
+        # _status(run_id, status="failed", error=(str(e) + _where(e))[:1500])
+        site_status = tail.strip()
+        msg = Reviser().explain_failure(state, str(e), site_status)
+        if not msg:
+            msg = (f"Mình chưa áp dụng được thay đổi này vì {_friendly_reason(e)}.{tail} "
+                   "Bạn thử mô tả cụ thể hơn hoặc chia nhỏ yêu cầu giúp mình nhé.")
+        _say(conversation_id, msg,
+             fallback="Mình chưa áp dụng được thay đổi này." + tail +
+                      " Bạn thử mô tả cụ thể hơn hoặc chia nhỏ yêu cầu giúp mình nhé.")
+        _status(run_id, status="failed", error=(str(e) + _where(e))[:1500])   # chi tiết kỹ thuật chỉ cho admin

@@ -175,10 +175,12 @@ router.post('/:id/messages', wrap(async (req, res) => {
   // const reply = `Đã nhận yêu cầu sửa website từ Run #${base.id}. ` +
   //   `Đang tạo bản sửa Run #${runId}; chỉ chỉnh sửa phần liên quan: ${changeRequest}`;
     // Chỉ nhắc lại lời của chính người dùng; không lộ mã run, tên file, tên component
-  const echo = content.length > 120 ? `${content.slice(0, 117)}…` : content;
-  const reply = `Mình đã nhận góp ý của bạn: “${echo}”. ` +
-    'Mình đang cập nhật website, bạn theo dõi tiến trình ở tab “Tiến trình & Preview” nhé.';
-    
+  // Dùng câu trả lời tự nhiên do Reviser sinh ra; chặn nếu lỡ lộ mã run / tên file
+  const LEAK = /\bRun\s*#?\d+\b|\b(?:web|api|db)\/[\w./\-]+|`[^`\n]+\.(?:jsx?|tsx?|css|html|json|sql)`/i;
+  const reply = (ai.reply && !LEAK.test(ai.reply))
+    ? ai.reply
+    : 'Mình đã nhận góp ý của bạn và đang xem lại phần liên quan. Có kết quả mình sẽ báo ngay nhé.';
+
   await conv.addMessage(c.id, 'assistant', reply);
   await conv.update(c.id, {
     status: 'generating',
