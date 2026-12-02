@@ -17,6 +17,7 @@ export default function ChatPage() {
   const [messages, setMessages] = useState([]);
   const [spec, setSpec] = useState(null);
   const [ready, setReady] = useState(false);
+  const [missing, setMissing] = useState([]);   // thông tin trợ lý còn cần hỏi
   const [run, setRun] = useState(null);
   const [tab, setTab] = useState('spec');
   const [busy, setBusy] = useState(false);
@@ -30,7 +31,7 @@ export default function ChatPage() {
 
   // Nạp hội thoại + spec + run gần nhất của hội thoại này
   useEffect(() => {
-    setErr(''); setRun(null); setTab('spec');
+    setErr(''); setRun(null); setTab('spec'); setMissing([]);
     if (!id) { setMessages([]); setSpec(null); setReady(false); return; }
     if (justCreated.current === String(id)) { justCreated.current = null; return; }
     get(`/conversations/${id}`).then((d) => {
@@ -68,6 +69,7 @@ export default function ChatPage() {
       setMessages((m) => [...m, { role: 'assistant', content: r.reply }]);
       if (r.spec) setSpec(r.spec);
       setReady(r.ready);
+      setMissing(r.missing || []);
       if (r.action === 'revise' && r.run_id) {
         setRun({ id: r.run_id, status: 'queued', current_agent: 'planner', view: 'user' });
         setTab('run');
@@ -175,6 +177,12 @@ export default function ChatPage() {
             <div className="waiting-spec-msg" style={{ padding: '40px 20px', textAlign: 'center', color: '#666' }}>
               <h3>Hệ thống đang thu thập thông tin</h3>
               <p>Hãy tiếp tục trò chuyện với AI ở khung bên trái. Bảng yêu cầu sẽ tự động xuất hiện khi hệ thống thu thập đủ thông tin để tạo website.</p>
+              {missing.length > 0 && (
+                <div style={{ textAlign: 'left', marginTop: 16 }}>
+                  <strong>Trợ lý sẽ hỏi thêm về:</strong>
+                  <ul>{missing.map((m) => <li key={m}>{m}</li>)}</ul>
+                </div>
+              )}
             </div>
           )
         )}

@@ -41,8 +41,13 @@ const MSG_LEAK = /\bRun\s*#?\d+\b|\b(?:web|api|db)\/[\w./\-]+|`[^`\n]+\.(?:jsx?|
 const MSG_NEUTRAL = 'Mình đã ghi nhận kết quả xử lý yêu cầu này. Bạn xem trạng thái ở tab “Tiến trình & Preview” nhé.';
 
 // Tin của trợ lý có chi tiết kỹ thuật thì thay bằng câu trung tính (chỉ áp dụng cho user thường)
+// Phần "PHÂN TÍCH GIẢI PHÁP" do code dựng từ manifest (có nêu công nghệ như Docker) -> không kiểm tra rò rỉ phần này
+const ANALYSIS_MARK = 'PHÂN TÍCH GIẢI PHÁP';
+
 function forUserMessage(m, user) {
-  if (isAdmin(user) || !m || m.role !== 'assistant' || !MSG_LEAK.test(String(m.content || ''))) return m;
+  if (isAdmin(user) || !m || m.role !== 'assistant') return m;
+  const checked = String(m.content || '').split(ANALYSIS_MARK)[0];
+  if (!MSG_LEAK.test(checked)) return m;
   return { ...m, content: MSG_NEUTRAL };
 }
 

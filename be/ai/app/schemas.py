@@ -43,6 +43,74 @@ class SampleProduct(_Base):
         return int(digits) if digits else 0
 
 
+def _str_list(v):
+    """LLM có thể trả null / chuỗi / list -> luôn là list[str] không rỗng phần tử."""
+    if v is None:
+        return []
+    if isinstance(v, str):
+        return [x.strip() for x in re.split(r"[,\n;]", v) if x.strip()]
+    return [str(x).strip() for x in v if x is not None and str(x).strip()]
+
+
+class BusinessInfo(_Base):
+    """Thông tin NGHIỆP VỤ thu thập qua phỏng vấn (Planner/Developer dùng làm nội dung trang, Footer, chính sách...)."""
+    target_customers: str = ""   # khách hàng mục tiêu (độ tuổi, nhu cầu, mua lẻ/sỉ)
+    sales_area: str = ""         # phạm vi bán: một thành phố, toàn quốc...
+    product_details: str = ""    # thông tin cần hiện trên sản phẩm: size, màu, xuất xứ, hạn dùng, bảo hành...
+    ordering: str = ""           # quy trình đặt hàng / lưu ý khi đặt
+    payment_methods: List[str] = Field(default_factory=list)   # trong phạm vi template: COD, chuyển khoản
+    shipping: str = ""           # phí ship, khu vực giao, miễn phí ship từ bao nhiêu
+    promotions: str = ""         # chương trình khuyến mãi muốn thể hiện
+    policies: str = ""           # đổi trả, bảo hành, hoàn tiền
+    contact: str = ""            # hotline, địa chỉ, giờ mở cửa, mạng xã hội
+    admin_needs: str = ""        # chủ shop cần quản lý / theo dõi gì
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _norm(cls, v, info):
+        if info.field_name == "payment_methods":
+            return _str_list(v)
+        return "" if v is None else str(v)
+
+
+class TechItem(_Base):
+    layer: str
+    tech: str
+    purpose: str = ""
+
+
+class FeatureItem(_Base):
+    name: str
+    description: str = ""
+
+
+class OutOfScopeItem(_Base):
+    item: str
+    reason: str = ""
+    alternative: str = ""
+
+
+class ScopeDraft(_Base):
+    """Phần phạm vi do LLM phân loại từ yêu cầu của user (chỉ những gì user nhắc tới)."""
+    extra_features: List[FeatureItem] = Field(default_factory=list)   # sẽ làm thêm ngoài chức năng lõi
+    out_of_scope: List[OutOfScopeItem] = Field(default_factory=list)  # user muốn nhưng chưa hỗ trợ
+
+    @field_validator("extra_features", "out_of_scope", mode="before")
+    @classmethod
+    def _none_list(cls, v):
+        return [] if v is None else v
+
+
+class SolutionAnalysis(_Base):
+    """Phân tích giải pháp cho user: công nghệ + phạm vi. tech_stack/core_features lấy từ manifest (code), không do LLM bịa."""
+    template: str = ""
+    tech_stack: List[TechItem] = Field(default_factory=list)
+    core_features: List[str] = Field(default_factory=list)
+    extra_features: List[FeatureItem] = Field(default_factory=list)
+    out_of_scope: List[OutOfScopeItem] = Field(default_factory=list)
+    limits: List[OutOfScopeItem] = Field(default_factory=list)       # giới hạn chung của template
+
+
 class Spec(_Base):
     site_name: str = ""
     business_type: str = ""
@@ -53,12 +121,50 @@ class Spec(_Base):
     design: DesignPref = Field(default_factory=DesignPref)
     categories: List[str] = Field(default_factory=list)
     sample_products: List[SampleProduct] = Field(default_factory=list)
+    business: BusinessInfo = Field(default_factory=BusinessInfo)
+    analysis: Optional[SolutionAnalysis] = None              # do code điền khi ready
     notes: str = ""
 
     @field_validator("site_name", "business_type", "description", "tagline", "notes", mode="before")
     @classmethod
     def _none_to_empty(cls, v):
         return "" if v is None else v
+
+    @field_validator("pages", "features", "categories", mode="before")
+    @classmethod
+    def _lists(cls, v):
+        return _str_list(v)
+
+    @field_validator("design", "business", mode="before")
+    @classmethod
+    def _none_obj(cls, v):
+        return {} if v is None else v
+
+    @field_validator("sample_products", mode="before")
+    @classmethod
+    def _none_products(cls, v):
+        return [] if v is None else v
+
+
+def _is_empty(v) -> bool:
+    return v is None or v == "" or v == [] or v == {}
+
+
+def merge_spec(old: Optional[dict], new: Optional[dict]) -> dict:
+    """LLM hay làm rơi trường cũ khi trả lại Spec dài. Trường mới rỗng mà bản cũ có giá trị -> giữ bản cũ.
+    (Muốn xóa hẳn một mục, user sửa ở bảng Yêu cầu.)"""
+    if not old:
+        return dict(new or {})
+    if not new:
+        return dict(old)
+    out = dict(new)
+    for k, ov in old.items():
+        nv = out.get(k)
+        if isinstance(ov, dict) and isinstance(nv, dict):
+            out[k] = merge_spec(ov, nv)
+        elif _is_empty(nv) and not _is_empty(ov):
+            out[k] = ov
+    return out
 
 
 class InterviewerOut(_Base):
@@ -67,6 +173,17 @@ class InterviewerOut(_Base):
     missing: List[str] = Field(default_factory=list)
     ready: bool = False                          # True -> FE hiện SpecEditor để user duyệt
     summary: str = ""                            # tóm tắt hội thoại (cache ngữ cảnh)
+    scope: ScopeDraft = Field(default_factory=ScopeDraft)
+
+    @field_validator("missing", mode="before")
+    @classmethod
+    def _missing(cls, v):
+        return _str_list(v)
+
+    @field_validator("scope", mode="before")
+    @classmethod
+    def _scope(cls, v):
+        return {} if v is None else v
 
 
 

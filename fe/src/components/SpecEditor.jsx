@@ -3,6 +3,48 @@ import React, { useEffect, useState } from 'react';
 const lines = (a) => (a || []).join('\n');
 const toArr = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
+// Thông tin nghiệp vụ do trợ lý phỏng vấn (Spec.business)
+const BIZ = [
+  ['target_customers', 'Khách hàng mục tiêu', 'VD: dân văn phòng 25-40 tuổi, mua lẻ'],
+  ['sales_area', 'Khu vực bán hàng', 'VD: giao toàn quốc'],
+  ['product_details', 'Thông tin hiển thị trên sản phẩm', 'VD: xuất xứ, trọng lượng, độ rang'],
+  ['shipping', 'Giao hàng & phí ship', 'VD: đồng giá 30.000đ, miễn phí đơn từ 300.000đ'],
+  ['ordering', 'Lưu ý khi đặt hàng', 'VD: nhận đơn 8h-21h'],
+  ['promotions', 'Khuyến mãi', 'VD: giảm 10% cho đơn đầu tiên'],
+  ['policies', 'Chính sách đổi trả / bảo hành', 'VD: đổi trả trong 7 ngày nếu lỗi'],
+  ['contact', 'Thông tin liên hệ', 'VD: hotline, địa chỉ, giờ mở cửa, Facebook/Zalo'],
+  ['admin_needs', 'Nhu cầu quản lý của chủ shop', 'VD: theo dõi đơn mới, doanh thu, tồn kho'],
+];
+const PAYMENTS = ['COD', 'Chuyển khoản'];
+
+// Phân tích giải pháp: công nghệ + phạm vi chức năng (trợ lý lập khi đủ thông tin; chỉ đọc)
+function Analysis({ a }) {
+  return (
+    <details className="analysis" open>
+      <summary>Phân tích giải pháp</summary>
+      <div className="an-title">Công nghệ sử dụng</div>
+      <ul>{(a.tech_stack || []).map((t) => <li key={t.layer}><b>{t.layer}:</b> {t.tech}<span className="muted"> – {t.purpose}</span></li>)}</ul>
+      <div className="an-title">Chức năng có sẵn</div>
+      <ul>{(a.core_features || []).map((c) => <li key={c}>{c}</li>)}</ul>
+      {!!a.extra_features?.length && <>
+        <div className="an-title">Làm thêm theo yêu cầu của bạn</div>
+        <ul>{a.extra_features.map((f) => <li key={f.name}><b>{f.name}</b>{f.description ? `: ${f.description}` : ''}</li>)}</ul>
+      </>}
+      {!!a.out_of_scope?.length && <>
+        <div className="an-title bad">Bạn yêu cầu nhưng chưa hỗ trợ</div>
+        <ul>{a.out_of_scope.map((o) => <li key={o.item}><b>{o.item}</b>{o.reason ? `: ${o.reason}` : ''}{o.alternative ? <div className="muted">Thay thế: {o.alternative}</div> : null}</li>)}</ul>
+      </>}
+      {!!a.limits?.length && (
+        <details className="an-limits">
+          <summary>Giới hạn chung của phiên bản này ({a.limits.length})</summary>
+          <ul>{a.limits.map((o) => <li key={o.item}><b>{o.item}</b>{o.alternative ? <div className="muted">Thay thế: {o.alternative}</div> : null}</li>)}</ul>
+        </details>
+      )}
+      <div className="muted small">Phân tích được cập nhật khi bạn trao đổi thêm với trợ lý ở khung chat.</div>
+    </details>
+  );
+}
+
 // Duyệt + sửa trực tiếp yêu cầu (Spec) trước khi AI làm. Nút "Xác nhận" mới kích hoạt pha generate.
 export default function SpecEditor({ spec, ready, busy, onSave, onConfirm }) {
   const [s, setS] = useState(spec?.content || null);
@@ -17,6 +59,9 @@ export default function SpecEditor({ spec, ready, busy, onSave, onConfirm }) {
   const addProd = () => upd({ sample_products: [...(s.sample_products || []), { name: '', price: 0, category: '', description: '' }] });
   const delProd = (i) => upd({ sample_products: s.sample_products.filter((_, j) => j !== i) });
   const d = s.design || {};
+  const b = s.business || {};
+  const updBiz = (k, v) => upd({ business: { ...b, [k]: v } });
+  const a = s.analysis;
   const confirmed = spec?.status === 'confirmed' && !dirty;
 
   return (
@@ -27,6 +72,8 @@ export default function SpecEditor({ spec, ready, busy, onSave, onConfirm }) {
           {confirmed ? 'Đã xác nhận' : ready ? 'Chờ bạn duyệt' : 'Đang thu thập'} · v{spec.version}
         </span>
       </div>
+
+      {a && <Analysis a={a} />}
 
       <label>Tên cửa hàng</label>
       <input value={s.site_name || ''} onChange={(e) => upd({ site_name: e.target.value })} />
@@ -43,6 +90,27 @@ export default function SpecEditor({ spec, ready, busy, onSave, onConfirm }) {
       <label>Trang thêm (mỗi dòng 1 mục)</label>
       <textarea rows={2} value={lines(s.pages)} onChange={(e) => upd({ pages: toArr(e.target.value) })} />
 
+      <div className="spec-section">Thông tin kinh doanh</div>
+      {BIZ.map(([k, label, ph]) => (
+        <React.Fragment key={k}>
+          <label>{label}</label>
+          <textarea rows={2} placeholder={ph} value={b[k] || ''} onChange={(e) => updBiz(k, e.target.value)} />
+        </React.Fragment>
+      ))}
+      <label>Hình thức thanh toán</label>
+      <div className="row">
+        {PAYMENTS.map((m) => (
+          <label key={m} className="check">
+            <input type="checkbox" checked={(b.payment_methods || []).includes(m)}
+              onChange={(e) => updBiz('payment_methods', e.target.checked
+                ? [...(b.payment_methods || []), m]
+                : (b.payment_methods || []).filter((x) => x !== m))} />
+            {m}
+          </label>
+        ))}
+      </div>
+
+      <div className="spec-section">Giao diện</div>
       <label>Thiết kế (để trống = dùng skill mặc định)</label>
       <div className="grid2">
         <select value={d.style || ''} onChange={(e) => updDesign('style', e.target.value)}>

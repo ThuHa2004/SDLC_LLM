@@ -28,7 +28,7 @@ from .agents.interviewer import Interviewer
 from .agents.planner import Planner
 from .agents.reviser import Reviser
 from .agents.tester import Tester
-from .schemas import FileTask, InterviewerOut, Plan, RevisionIntent, Spec
+from .schemas import FileTask, InterviewerOut, Plan, RevisionIntent, Spec, merge_spec
 from .skills import registry
 from .tools import copy_template, list_files, read_file, snapshot, write_file
 
@@ -106,6 +106,9 @@ def chat_turn(summary: str, spec: dict, messages: List[dict]) -> InterviewerOut:
 def feedback_turn(summary: str, spec: dict, messages: List[dict], base_plan: Optional[dict] = None) -> RevisionIntent:
     state = State(summary=summary or "", spec=Spec.model_validate(spec) if spec else None, messages=messages)
     out = Reviser().intent(state, base_plan)
+    if out.spec_draft is not None and spec:
+        # Reviser chỉ trả phần Spec liên quan; giữ lại thông tin nghiệp vụ + phân tích đã chốt
+        out.spec_draft = Spec.model_validate(merge_spec(spec, out.spec_draft.model_dump(exclude_unset=True)))
     if out.action == "revise" and not out.change_request.strip():
         last_user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
         out.change_request = last_user

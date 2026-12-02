@@ -31,6 +31,10 @@ NGUYÊN TẮC:
     path KHÔNG có tiền tố /api (vd "/reviews/product/:productId", không phải "/api/reviews/..."). File route tương ứng: api/routes/custom/reviews.js
     (router chỉ khai báo phần sau /reviews, vd router.get('/product/:productId', ...)).
   - Mỗi file có "goal" 1-2 câu cụ thể (nội dung gì, dùng API/bảng nào) để Developer làm đúng không cần hỏi lại.
+  - Spec.business là thông tin nghiệp vụ đã phỏng vấn (khách hàng, giao hàng, thanh toán, chính sách, liên hệ...):
+    đưa vào nội dung phù hợp (vd liên hệ + chính sách ở Footer, phí ship/hình thức thanh toán ở Checkout/Home) qua "goal" của file.
+  - Spec.analysis.extra_features là phạm vi đã cam kết với user: phải có trong Plan. Spec.analysis.out_of_scope và limits
+    là phần ĐÃ BÁO user là chưa hỗ trợ: TUYỆT ĐỐI không lập kế hoạch làm.
   - Tối đa 15 file. Ít file hơn thì tốt hơn.
   - Có thể tùy biến Home.jsx/ProductList/Header/Footer cho hợp chủ đề (nội dung chữ, bố cục), nhưng giữ nguyên cách dùng context/api.
 
@@ -52,7 +56,7 @@ class Planner(BaseAgent):
 
     def run(self, state: State, errors: List[str] = None, **kwargs) -> Plan:
         user = (
-            "SPEC (đã được user duyệt):\n" + json.dumps(state.spec.model_dump(), ensure_ascii=False, indent=1)
+            "SPEC (đã được user duyệt):\n" + json.dumps(state.spec.model_dump(exclude={"analysis": {"tech_stack", "core_features"}}), ensure_ascii=False, indent=1)
             + "\n\nSKILL DESIGN ĐÃ CHỐT (yêu cầu riêng của user > skill):\n" + registry.design_prompt(state.theme)
             + "\n\n" + CORE_API
             + "\n\nCÂY FILE CỦA TEMPLATE:\n" + _tree(state)

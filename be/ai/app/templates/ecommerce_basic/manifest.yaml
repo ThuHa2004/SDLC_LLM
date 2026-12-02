@@ -21,3 +21,51 @@ editable:
   - web/**
   - db/02_extra.sql
   - db/03_seed.sql
+
+# ---------------------------------------------------------------------------
+# HỒ SƠ TEMPLATE: Interviewer dùng để phân tích công nghệ + phạm vi chức năng cho người dùng.
+# Chỉ ghi những gì template THỰC SỰ làm được; sửa template thì cập nhật phần này.
+profile:
+  tech_stack:
+    - layer: Giao diện website
+      tech: React 18 + Vite
+      purpose: Trang web nhanh, hiển thị tốt trên cả điện thoại và máy tính
+    - layer: Máy chủ xử lý
+      tech: Node.js 20 + Express
+      purpose: Xử lý đăng nhập, giỏ hàng, đặt hàng, quản trị
+    - layer: Cơ sở dữ liệu
+      tech: MySQL 8
+      purpose: Lưu sản phẩm, danh mục, khách hàng, đơn hàng, thanh toán
+    - layer: Đóng gói và vận hành
+      tech: Docker Compose + Nginx
+      purpose: Cài đặt và chạy toàn bộ website bằng một lệnh, dễ chuyển sang máy chủ khác
+  core_features:
+    - Trang chủ giới thiệu cửa hàng theo tên, slogan và phong cách bạn chọn
+    - Danh sách sản phẩm có lọc theo danh mục và tìm kiếm theo tên
+    - Trang chi tiết sản phẩm (ảnh, giá, mô tả, tồn kho)
+    - Khách đăng ký và đăng nhập tài khoản
+    - Giỏ hàng (thêm, sửa số lượng, xóa)
+    - Đặt hàng với địa chỉ, số điện thoại; chọn thanh toán khi nhận hàng (COD) hoặc chuyển khoản
+    - Trang quản trị cho chủ shop xem thống kê (số sản phẩm, số đơn, doanh thu)
+    - Quản lý sản phẩm (thêm, sửa, xóa, giá, tồn kho, danh mục, ảnh)
+    - Quản lý đơn hàng và cập nhật trạng thái (chờ xác nhận, đã xác nhận, đang giao, hoàn tất, hủy); xác nhận đã nhận tiền chuyển khoản
+    - Dữ liệu mẫu (danh mục, sản phẩm) đúng chủ đề cửa hàng
+  limits:
+    - item: Thanh toán online thật (thẻ, VNPay, MoMo, ZaloPay)
+      reason: Cần tài khoản cổng thanh toán của chính cửa hàng; hiện chuyển khoản là mô phỏng, chủ shop tự xác nhận đã nhận tiền
+      alternative: Dùng COD hoặc chuyển khoản; có thể tích hợp cổng thanh toán sau khi bạn đăng ký
+    - item: Kết nối đơn vị vận chuyển (GHN, GHTK, Viettel Post) để tự tính phí và theo dõi vận đơn
+      reason: Cần tài khoản và khóa kết nối riêng của đơn vị vận chuyển
+      alternative: Ghi phí ship cố định hoặc chính sách miễn phí ship trên website, chủ shop tự gửi hàng
+    - item: Mua hàng không cần tài khoản
+      reason: Giỏ hàng và đơn hàng gắn với tài khoản khách
+      alternative: Khách đăng ký nhanh bằng email trước khi đặt hàng
+    - item: Gửi email hoặc SMS thông báo đơn hàng tự động
+      reason: Cần dịch vụ gửi email/SMS có trả phí
+      alternative: Chủ shop theo dõi đơn mới trong trang quản trị
+    - item: Tải ảnh sản phẩm trực tiếp từ máy tính
+      reason: Sản phẩm dùng đường dẫn ảnh (URL)
+      alternative: Dán link ảnh từ Google Drive, Facebook hoặc trang lưu ảnh
+    - item: Ứng dụng di động riêng hoặc sàn nhiều người bán
+      reason: Hệ thống chỉ tạo một website bán hàng cho một cửa hàng
+      alternative: Website tự co giãn để dùng tốt trên điện thoại

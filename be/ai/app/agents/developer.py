@@ -76,7 +76,7 @@ class Developer(BaseAgent):
     def _base_user(self, state: State, path: str, goal: str) -> str:
         s = (
             "PLAN (hợp đồng chung, giữ nhất quán):\n" + self._plan_text(state)
-            + "\n\nSPEC:\n" + json.dumps(state.spec.model_dump(), ensure_ascii=False)
+            + "\n\nSPEC:\n" + json.dumps(state.spec.model_dump(exclude={"analysis"}), ensure_ascii=False)
             + "\n\nTHEME ĐÃ CHỐT:\n" + registry.design_prompt(state.theme)
         )
         if state.change_request:
