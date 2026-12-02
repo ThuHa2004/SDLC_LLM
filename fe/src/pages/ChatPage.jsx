@@ -196,7 +196,7 @@ export default function ChatPage() {
             <div className="row">
               {run.status === 'running' && <button className="btn small ghost" onClick={stop}><Icon name="power" size={15} />Tắt web</button>}
               {run.status === 'stopped' && <button className="btn small" onClick={restart} disabled={busy}><Icon name="play" size={14} />Bật lại web</button>}
-              <button className="btn small ghost" onClick={() => downloadZip(run.id)} disabled={!['running', 'stopped', 'failed', 'ready'].includes(run.status)}><Icon name="dl" size={15} />Tải ZIP</button>
+              <button className="btn small ghost" onClick={() => downloadZip(run.id).catch((e) => setErr(errMsg(e)))} disabled={!['running', 'stopped'].includes(run.status)} title="Mã nguồn đầy đủ kèm hướng dẫn cài đặt và sử dụng"><Icon name="dl" size={15} />Tải mã nguồn & hướng dẫn</button>
               <Link className="btn small ghost" to={`/runs/${run.id}`}><Icon name="code" size={15} />Xem file</Link>
             </div>
           </div>

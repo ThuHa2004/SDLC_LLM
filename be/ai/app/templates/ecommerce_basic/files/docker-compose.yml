@@ -24,6 +24,8 @@ services:
       DB_PASS: ${DB_ROOT_PASS:-rootpass}
       DB_NAME: ${DB_NAME:-shop}
       JWT_SECRET: ${JWT_SECRET:-change-me}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@shop.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
     depends_on:
       db:
         condition: service_healthy

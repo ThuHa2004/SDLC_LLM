@@ -28,12 +28,24 @@ export const post = async (url, body, cfg) => (await api.post(url, body, cfg)).d
 export const put = async (url, body) => (await api.put(url, body)).data.data;
 export const del = async (url) => (await api.delete(url)).data.data;
 
-// Tải file ZIP (cần header Authorization nên dùng blob)
+// Tải GÓI BÀN GIAO (mã nguồn + hướng dẫn). Cần header Authorization nên dùng blob.
 export async function downloadZip(runId) {
-  const r = await api.get(`/runs/${runId}/zip`, { responseType: 'blob' });
+  let r;
+  try {
+    r = await api.get(`/runs/${runId}/zip`, { responseType: 'blob' });
+  } catch (e) {
+    // Lỗi trả về dạng blob: đọc ra JSON để lấy câu thông báo
+    const data = e.response?.data;
+    if (data instanceof Blob) {
+      try { e.response.data = JSON.parse(await data.text()); } catch (_) { /* giữ nguyên */ }
+    }
+    throw e;
+  }
+  const cd = r.headers['content-disposition'] || '';
+  const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(r.data);
-  a.download = `run_${runId}.zip`;
+  a.download = m ? decodeURIComponent(m[1]) : `website_${runId}.zip`;
   a.click();
   URL.revokeObjectURL(a.href);
 }

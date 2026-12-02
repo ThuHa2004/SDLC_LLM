@@ -5,9 +5,8 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import config, orchestrator
+from . import config, handover, orchestrator
 from .skills import registry
-from .tools import make_zip
 
 app = FastAPI(title="AI Agent Service")
 
@@ -100,10 +99,29 @@ def revise(body: ReviseIn, bg: BackgroundTasks):
             "revision_of": body.base_run_id}
 
 
+class ExportIn(BaseModel):
+    spec: Optional[dict] = None
+    plan: Optional[dict] = None
+    files: Optional[List[dict]] = None
+    template: str = "ecommerce_basic"
+
+
+def _package(run_id: int, body: ExportIn) -> Response:
+    d = config.OUTPUTS_DIR / f"run_{run_id}"
+    if not (d / "docker-compose.yml").is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy project")
+    name, data = handover.build_package(d, body.spec, body.plan, body.files, body.template)
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/runs/{run_id}/export")
+def run_export(run_id: int, body: ExportIn):
+    """Gói bàn giao: mã nguồn sạch + .env mới + hướng dẫn cài đặt & sử dụng."""
+    return _package(run_id, body)
+
+
 @app.get("/runs/{run_id}/zip")
 def run_zip(run_id: int):
-    d = config.OUTPUTS_DIR / f"run_{run_id}"
-    if not d.exists():
-        raise HTTPException(status_code=404, detail="Không tìm thấy project")
-    return Response(make_zip(d), media_type="application/zip",
-                    headers={"Content-Disposition": f"attachment; filename=run_{run_id}.zip"})
+    """Giữ tương thích: gói bàn giao khi không có Spec/Plan (hướng dẫn dùng mô tả chung của template)."""
+    return _package(run_id, ExportIn())

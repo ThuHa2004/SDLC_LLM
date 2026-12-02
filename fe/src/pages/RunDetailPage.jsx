@@ -34,7 +34,8 @@ export default function RunDetailPage() {
           <h2>{isAdmin ? `Run #${run.id}` : 'Chi tiết phiên bản website'} <span className="tag">{run.status}</span></h2>
           <div className="row">
             <Link className="btn small ghost" to={`/c/${run.conversation_id}`}>← Hội thoại</Link>
-            <button className="btn small" onClick={() => downloadZip(run.id)}>⬇ Tải ZIP project</button>
+            <button className="btn small" onClick={() => downloadZip(run.id).catch((e) => alert(errMsg(e)))}
+              disabled={!isAdmin && !['running', 'stopped'].includes(run.status)}>⬇ Tải mã nguồn & hướng dẫn</button>
           </div>
         </div>
         <ProgressBar run={run} />

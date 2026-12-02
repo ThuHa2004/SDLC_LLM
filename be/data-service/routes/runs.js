@@ -7,6 +7,9 @@ const conv = require('../models/conversationModel');
 const preview = require('../services/previewManager');
 const { ok, fail, wrap } = require('../utils/response');
 const { forUser } = require('../utils/publicRun');
+const axios = require('axios');
+const specs = require('../models/specModel');
+const AI_URL = (process.env.AI_URL || 'http://ai:8000').replace(/\/+$/, '');
 
 // router.get('/', wrap(async (req, res) => ok(res, await runs.listForUser(req.user) .map((r) => forUser(r, req.user)))));
 
@@ -46,14 +49,24 @@ router.get('/:id/file', wrap(async (req, res) => {
   return ok(res, { path: req.query.path, content: fs.readFileSync(target, 'utf8') });
 }));
 
-// Tải project dạng ZIP (AI service nén, data-service chuyển tiếp)
+// Tải GÓI BÀN GIAO: mã nguồn sạch + hướng dẫn cài đặt & sử dụng (AI service đóng gói, data-service chuyển tiếp)
 router.get('/:id/zip', wrap(async (req, res) => {
   const r = await load(req, res);
   if (!r) return;
-  const axios = require('axios');
-  const up = await axios.get(`${process.env.AI_URL || 'http://ai:8000'}/runs/${r.id}/zip`, { responseType: 'stream', timeout: 60000 });
+  // Người dùng chỉ tải bản web đã chạy thành công; admin tải được mọi bản (để kiểm tra lỗi)
+  if (req.user.role !== 'admin' && !['running', 'stopped'].includes(r.status)) {
+    return fail(res, 'Chỉ tải được phiên bản website đã tạo thành công.', 409);
+  }
+  const spec = r.spec_id ? await specs.get(r.spec_id) : null;
+  const up = await axios.post(`${AI_URL}/runs/${r.id}/export`, {
+    spec: spec?.content || null,
+    plan: r.plan || null,
+    files: await runs.files(r.id),
+    template: r.template || 'ecommerce_basic',
+  }, { responseType: 'stream', timeout: 120000 });
   res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename=run_${r.id}.zip`);
+  res.setHeader('Content-Disposition', up.headers['content-disposition'] || `attachment; filename="website_${r.id}.zip"`);
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
   up.data.pipe(res);
 }));
 
