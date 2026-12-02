@@ -405,3 +405,13 @@ body.drawer-open { overflow: hidden; }
 .an-title { margin-top: 10px; font-weight: 600; }
 .an-title.bad { color: var(--danger); }
 .an-limits { margin: 6px 0; } .an-limits > summary { cursor: pointer; color: #475569; }
+
+/* ---- Kết quả kiểm thử tự động ---- */
+.qa { margin-top: 12px; background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 12px 16px; font-size: 13px; }
+.qa > summary { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.qa-group { margin-top: 8px; } .qa-group > summary { cursor: pointer; font-weight: 600; }
+.qa ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.qa li { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; border-bottom: 1px dashed #eef2f7; }
+.qa-icon { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; background: #94a3b8; }
+.qa-pass .qa-icon { background: #059669; } .qa-fail .qa-icon { background: var(--danger); }
+.qa-warn .qa-icon { background: #d97706; } .qa code { color: #475569; word-break: break-all; }

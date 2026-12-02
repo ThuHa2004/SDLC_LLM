@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import FileTree from '../components/FileTree.jsx';
 import ProgressBar from '../components/ProgressBar.jsx';
+import TestReport from '../components/TestReport.jsx';
 import PreviewFrame from '../components/PreviewFrame.jsx';
 import { get, downloadZip, errMsg } from '../api/client.js';
 
@@ -37,6 +38,7 @@ export default function RunDetailPage() {
           </div>
         </div>
         <ProgressBar run={run} />
+        <TestReport run={run} />
         {run.status === 'running' && run.port && <PreviewFrame port={run.port} />}
 
         {isAdmin && run.plan && (

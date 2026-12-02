@@ -4,6 +4,7 @@ import Header from '../components/Header.jsx';
 import ChatBox from '../components/ChatBox.jsx';
 import SpecEditor from '../components/SpecEditor.jsx';
 import ProgressBar from '../components/ProgressBar.jsx';
+import TestReport from '../components/TestReport.jsx';
 import PreviewFrame from '../components/PreviewFrame.jsx';
 import { Icon } from '../components/Icon.jsx';
 import { get, post, put, del, errMsg, downloadZip } from '../api/client.js';
@@ -190,6 +191,7 @@ export default function ChatPage() {
         {tab === 'run' && run && (
           <div className="pad">
             <ProgressBar run={run} />
+            <TestReport run={run} />
             {showPreview && <PreviewFrame port={run.port} />}
             <div className="row">
               {run.status === 'running' && <button className="btn small ghost" onClick={stop}><Icon name="power" size={15} />Tắt web</button>}

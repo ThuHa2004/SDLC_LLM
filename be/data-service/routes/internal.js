@@ -42,6 +42,13 @@ router.post('/runs/:id/build', wrap(async (req, res) => {
   return ok(res, report);
 }));
 
+// AI Tester gọi sau khi kiểm thử chức năng: xóa tài khoản/đơn/sản phẩm test khỏi DB web con
+router.post('/runs/:id/qa-cleanup', wrap(async (req, res) => {
+  const id = validId(req.params.id);
+  if (!id) return fail(res, 'Run không hợp lệ', 400);
+  return ok(res, await preview.cleanupTestData(id));
+}));
+
 // Thiếu route này thì Orchestrator._say() không lưu được thông báo hoàn tất sửa.
 router.post('/conversations/:id/messages', wrap(async (req, res) => {
   const id = validId(req.params.id);

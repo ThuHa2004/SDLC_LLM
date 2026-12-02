@@ -270,6 +270,38 @@ async function buildAndStart(runId) {
   }
 }
 
+// Dọn dữ liệu do bộ kiểm thử chức năng (AI service, app/qa) tạo ra trong DB của web con:
+// tài khoản qa-*@autotest.local (đơn, giỏ, thanh toán đi theo ON DELETE CASCADE / cột user_id)
+// và sản phẩm/danh mục tên bắt đầu bằng [AUTOTEST]. Chủ shop không thấy dữ liệu test trong preview.
+const QA_USERS = "SELECT id FROM users WHERE email LIKE 'qa-%@autotest.local'";
+
+async function dbExec(runId, sql) {
+  // sh -c "...": SQL không được chứa dấu nháy kép, $ hay backtick (chỉ dùng chuỗi cố định + tên bảng đã kiểm tra)
+  const cmd = `mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" --force -N -B -e "${sql}"`;
+  return sh(['compose', '-p', projectName(runId), 'exec', '-T', 'db', 'sh', '-c', cmd],
+    { cwd: projectDir(runId), timeout: 60000 });
+}
+
+async function cleanupTestData(runId) {
+  if (!fs.existsSync(path.join(projectDir(runId), 'docker-compose.yml'))) {
+    return { ok: false, log: 'Không tìm thấy project' };
+  }
+  const list = await dbExec(runId,
+    "SELECT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() " +
+    "AND COLUMN_NAME='user_id' AND TABLE_NAME<>'users'");
+  if (!list.ok) return { ok: false, log: tail(list.out, 600) };
+  const tables = list.out.split('\n').map((t) => t.trim()).filter((t) => /^\w+$/.test(t));
+  const sql = [
+    ...tables.map((t) => `DELETE FROM ${t} WHERE user_id IN (${QA_USERS});`),
+    "DELETE FROM users WHERE email LIKE 'qa-%@autotest.local';",
+    "DELETE FROM products WHERE name LIKE '[AUTOTEST]%';",
+    "DELETE FROM categories WHERE name LIKE '[AUTOTEST]%';",
+  ].join(' ');
+  const r = await dbExec(runId, sql);
+  const out = r.out.split('\n').filter((l) => !/Using a password/i.test(l)).join('\n');
+  return { ok: r.ok, log: `tables(user_id)=${tables.join(',') || '-'} ${tail(out, 600)}`.trim() };
+}
+
 async function reconcile() {
   for (const run of await runModel.running()) {
     const dir = projectDir(run.id);
@@ -288,4 +320,4 @@ async function reconcile() {
   }
 }
 
-module.exports = { projectName, projectDir, stopRun, stopAllExcept, allocatePort, buildAndStart, reconcile, isRunning, listPreviewProjects, usedHostPorts, removeProject, parseErrors };
+module.exports = { cleanupTestData, projectName, projectDir, stopRun, stopAllExcept, allocatePort, buildAndStart, reconcile, isRunning, listPreviewProjects, usedHostPorts, removeProject, parseErrors };

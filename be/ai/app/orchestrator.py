@@ -229,7 +229,11 @@ def _test_and_fix(run_id: int, state: State, dev: Developer) -> None:
        
         if any(e.file == '(hạ tầng)' for e in errors):
             raise RuntimeError('Lỗi Docker/hạ tầng, không phải lỗi code AI: ' + details[-1300:])
-        signature = hashlib.sha256((details + '\n' + (report.log or '')[-1200:]).encode()).hexdigest()
+        # Lỗi kiểm thử chức năng: chi tiết chứa thời gian/mã đơn/email test thay đổi mỗi lần -> so theo
+        # danh sách ca đang lỗi. Lỗi build: so theo nội dung log như cũ.
+        failing = sorted(f'{t.id}|{t.file}' for t in (report.tests or []) if t.status == 'fail' and t.blocking)
+        sig_src = '\n'.join(failing) if failing else details + '\n' + (report.log or '')[-1200:]
+        signature = hashlib.sha256(sig_src.encode()).hexdigest()
         
         if rnd >= config.MAX_FIX_ROUNDS:
             raise RuntimeError(f'Build vẫn lỗi sau {rnd} lần sửa: ' + details[-1300:])

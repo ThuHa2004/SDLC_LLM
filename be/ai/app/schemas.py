@@ -263,8 +263,21 @@ class ErrorItem(_Base):
     message: str = ""
 
 
+class TestCase(_Base):
+    """Một ca kiểm thử chức năng. name/group viết cho chủ shop đọc; detail/file chỉ admin xem."""
+    id: str
+    group: str                      # "API", "Giao diện", "Dữ liệu", "Bảo mật", "Tính năng thêm"
+    name: str
+    status: str = "pass"            # pass | fail | warn | skip
+    detail: str = ""
+    file: str = ""                  # file nghi gây lỗi (để Developer sửa đúng chỗ)
+    blocking: bool = True           # fail + blocking -> đưa vào vòng sửa lỗi
+
+
 class Report(_Base):
     ok: bool
     errors: List[ErrorItem] = Field(default_factory=list)
     log: str = ""
     port: Optional[int] = None
+    tests: List[TestCase] = Field(default_factory=list)
+    summary: dict = Field(default_factory=dict)   # {"total", "pass", "fail", "warn", "skip"}

@@ -31,7 +31,12 @@ function forUser(run, user) {
   if ('error' in out) out.error = publicError(out.error);
   if ('report' in out) {
     const r = parseJson(out.report);
-    out.report = r ? { ok: !!r.ok, port: r.port ?? null } : null;  // bỏ log Docker, đường dẫn file
+    // bỏ log Docker, đường dẫn file, chi tiết lỗi; giữ tên ca kiểm thử (viết cho chủ shop) + kết quả
+    out.report = r ? {
+      ok: !!r.ok, port: r.port ?? null,
+      summary: r.summary || null,
+      tests: Array.isArray(r.tests) ? r.tests.map((t) => ({ group: t.group, name: t.name, status: t.status })) : [],
+    } : null;
   }
   if ('plan' in out) out.plan = null;                          // Plan chứa tên file và hợp đồng API
   return out;

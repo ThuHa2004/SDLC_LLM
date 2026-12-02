@@ -175,7 +175,9 @@ _REPORT_SYSTEM = _TONE + """
 BỐI CẢNH: website đã được sửa xong và bản xem trước đã khởi động thành công. Hãy báo lại trong 2-4 câu:
 1. Đã sửa gì và ở phần nào (dùng các tên trong "areas_changed", dựa trên "diagnosis" và "details").
 2. Một gợi ý thử lại thật cụ thể liên quan đến yêu cầu của người dùng (ví dụ "bạn thử bấm Mua ngay ở một sản phẩm").
-3. Mời báo lại nếu vẫn chưa đúng ý. Không khẳng định mọi thứ chắc chắn chạy đúng vì mình chưa tự bấm thử trên trình duyệt.
+3. Dựa vào "auto_tests": nói ngắn mình đã tự kiểm tra bao nhiêu chức năng (vd "mình đã tự chạy thử 30 bước như đặt hàng,
+   thêm vào giỏ, trang quản trị và đều ổn"). Có "warnings" thì nói nhẹ phần cần bạn xem thêm. Không có auto_tests thì không nhắc.
+4. Mời báo lại nếu vẫn chưa đúng ý. Không hứa chắc chắn 100%.
 CHỈ TRẢ JSON: {"message": "..."}
 """
 
@@ -192,6 +194,19 @@ BỐI CẢNH: lần chỉnh sửa vừa rồi KHÔNG thành công. Hãy giải t
 Không đổ lỗi cho người dùng.
 CHỈ TRẢ JSON: {"message": "..."}
 """
+
+def _test_digest(state: State) -> dict:
+    """Tóm tắt kết quả kiểm thử chức năng cho tin nhắn (chỉ tên ca, không chi tiết kỹ thuật)."""
+    rep = getattr(state, "report", None)
+    tests = list(getattr(rep, "tests", None) or [])
+    if not tests:
+        return {}
+    return {
+        "total_passed": sum(1 for t in tests if t.status == "pass"),
+        "examples_passed": [t.name for t in tests if t.status == "pass"][:8],
+        "warnings": [t.name for t in tests if t.status in ("warn", "fail")][:5],
+    }
+
 
 class Reviser(BaseAgent):
     name = "reviser"
@@ -653,6 +668,7 @@ Không trả Markdown.
                 "diagnosis": (plan.summary if plan else "") or "",
                 "details": [t.goal for t in (plan.files_to_edit + plan.files_to_add)] if plan else [],
                 "areas_changed": areas,
+                "auto_tests": _test_digest(state),
             }, limit=700, temperature=0.4)
             return str(data.get("message") or "").strip() or fallback
         except Exception:  # noqa: BLE001
