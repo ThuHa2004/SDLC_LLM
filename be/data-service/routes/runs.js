@@ -6,8 +6,14 @@ const runs = require('../models/runModel');
 const conv = require('../models/conversationModel');
 const preview = require('../services/previewManager');
 const { ok, fail, wrap } = require('../utils/response');
+const { forUser } = require('../utils/publicRun');
 
-router.get('/', wrap(async (req, res) => ok(res, await runs.listForUser(req.user))));
+// router.get('/', wrap(async (req, res) => ok(res, await runs.listForUser(req.user) .map((r) => forUser(r, req.user)))));
+
+router.get('/', wrap(async (req, res) => {
+  const rows = await runs.listForUser(req.user);
+  return ok(res, rows.map((r) => forUser(r, req.user)));
+}));
 
 async function load(req, res) {
   const r = await runs.get(req.params.id);
@@ -25,7 +31,8 @@ router.get('/:id', wrap(async (req, res) => {
     r.status = 'stopped';
     r.port = null;
   }
-  return ok(res, { ...r, files: await runs.files(r.id) });
+  // return ok(res, { ...r, files: await runs.files(r.id) });
+  return ok(res, { ...forUser(r, req.user), files: await runs.files(r.id) });
 }));
 
 // Đọc nội dung 1 file (chặn path traversal)

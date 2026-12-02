@@ -37,11 +37,12 @@ export default function ChatPage() {
       setMessages(d.messages);
       setSpec(d.spec);
       setReady(['spec_ready', 'generating', 'done'].includes(d.conversation.status));
+      if (d.run) {
+        setTab('run');
+        // /runs/:id còn tự sửa trạng thái nếu container đã tắt (hiện nút "Bật lại web")
+        get(`/runs/${d.run.id}`).then(setRun).catch(() => setRun(d.run));
+      }
     }).catch((e) => setErr(errMsg(e)));
-    get('/runs').then((rs) => {
-      const r = rs.find((x) => String(x.conversation_id) === String(id));
-      if (r) { get(`/runs/${r.id}`).then(setRun); setTab('run'); }
-    }).catch(() => { });
   }, [id]);
 
   // Theo dõi tiến trình tạo web
@@ -67,6 +68,10 @@ export default function ChatPage() {
       setMessages((m) => [...m, { role: 'assistant', content: r.reply }]);
       if (r.spec) setSpec(r.spec);
       setReady(r.ready);
+      if (r.action === 'revise' && r.run_id) {
+        setRun({ id: r.run_id, status: 'queued', current_agent: 'planner', view: 'user' });
+        setTab('run');
+      }
       if (r.ready) setTab('spec');
       loadList();
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }

@@ -1,4 +1,5 @@
 // Hội thoại: chưa có web -> Interviewer; đã có web -> Reviser.
+const { forUser, forUserMessage } = require('../utils/publicRun');
 const router = require('express').Router();
 const axios = require('axios');
 const fs = require('fs');
@@ -80,7 +81,12 @@ router.post('/', wrap(async (req, res) => {
 router.get('/:id', wrap(async (req, res) => {
   const c = await conv.get(req.params.id, req.user);
   if (!c) return fail(res, 'Không tìm thấy', 404);
-  return ok(res, { conversation: c, messages: await conv.messages(c.id), spec: await specs.latest(c.id) });
+  const messages = (await conv.messages(c.id)).map((m) => forUserMessage(m, req.user));
+  const run = await runs.latestForConversation(c.id);
+  return ok(res, {
+    conversation: c, messages, spec: await specs.latest(c.id),
+    run: run ? forUser(run, req.user) : null,
+  });
 }));
 
 router.delete('/:id', wrap(async (req, res) => {
@@ -97,15 +103,6 @@ router.delete('/:id', wrap(async (req, res) => {
   await conv.remove(c.id);                                  // cascade xóa messages, specs, runs, run_files
   return ok(res, null, 'Đã xóa');
 }));
-
-// router.delete('/:id', wrap(async (req, res) => {
-//   const c = await conv.get(req.params.id, req.user);
-//   if (!c) return fail(res, 'Không tìm thấy', 404);
-//   await conv.remove(c.id);
-//   return ok(res, null, 'Đã xóa');
-// }));
-
-
 
 router.post('/:id/messages', wrap(async (req, res) => {
   const c = await conv.get(req.params.id, req.user);
@@ -132,9 +129,6 @@ router.post('/:id/messages', wrap(async (req, res) => {
     console.error('[chat] AI error:', aiError(err));
     return fail(res, 'Trợ lý AI đang bận hoặc gặp sự cố, bạn thử lại sau ít phút nhé.', 502);
   }  
-    // } catch (err) {
-  //   return fail(res, `AI lỗi: ${aiError(err)}`, 502);
-  // }
 
   if (!base) {
     // Pha thu thập yêu cầu tạo website mới: giữ nguyên hành vi gốc.
@@ -172,10 +166,7 @@ router.post('/:id/messages', wrap(async (req, res) => {
     specId: specForRun.id,
     template: base.template || 'ecommerce_basic'
   });
-  // const reply = `Đã nhận yêu cầu sửa website từ Run #${base.id}. ` +
-  //   `Đang tạo bản sửa Run #${runId}; chỉ chỉnh sửa phần liên quan: ${changeRequest}`;
-    // Chỉ nhắc lại lời của chính người dùng; không lộ mã run, tên file, tên component
-  // Dùng câu trả lời tự nhiên do Reviser sinh ra; chặn nếu lỡ lộ mã run / tên file
+
   const LEAK = /\bRun\s*#?\d+\b|\b(?:web|api|db)\/[\w./\-]+|`[^`\n]+\.(?:jsx?|tsx?|css|html|json|sql)`/i;
   const reply = (ai.reply && !LEAK.test(ai.reply))
     ? ai.reply

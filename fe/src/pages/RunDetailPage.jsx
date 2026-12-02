@@ -22,12 +22,15 @@ export default function RunDetailPage() {
   if (err) return <div className="app"><Header /><div className="page error">{err}</div></div>;
   if (!run) return <div className="app"><Header /><div className="page">Đang tải…</div></div>;
 
+  const isAdmin = run.view === 'admin';
+
   return (
     <div className="app">
       <Header />
       <div className="page">
         <div className="row between">
-          <h2>Run #{run.id} <span className="tag">{run.status}</span></h2>
+          {/* <h2>Run #{run.id} <span className="tag">{run.status}</span></h2> */}
+          <h2>{isAdmin ? `Run #${run.id}` : 'Chi tiết phiên bản website'} <span className="tag">{run.status}</span></h2>
           <div className="row">
             <Link className="btn small ghost" to={`/c/${run.conversation_id}`}>← Hội thoại</Link>
             <button className="btn small" onClick={() => downloadZip(run.id)}>⬇ Tải ZIP project</button>
@@ -36,10 +39,10 @@ export default function RunDetailPage() {
         <ProgressBar run={run} />
         {run.status === 'running' && run.port && <PreviewFrame port={run.port} />}
 
-        {run.plan && (
+        {isAdmin && run.plan && (
           <details className="box"><summary>Plan (hợp đồng giữa các agent)</summary><pre>{JSON.stringify(run.plan, null, 2)}</pre></details>
         )}
-        {run.report && (
+        {isAdmin && run.report && (
           <details className="box"><summary>Báo cáo Tester</summary><pre>{JSON.stringify(run.report, null, 2)}</pre></details>
         )}
 

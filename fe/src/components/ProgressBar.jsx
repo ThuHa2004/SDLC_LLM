@@ -15,6 +15,7 @@ export default function ProgressBar({ run }) {
   if (!run) return null;
   const cur = order[run.status] ?? -1;
   const failed = run.status === 'failed';
+  const isAdmin = run.view === 'admin';
   return (
     <div className="progress">
       <div className="steps">
@@ -24,13 +25,16 @@ export default function ProgressBar({ run }) {
           return (
             <div key={s.key} className={`step ${done ? 'done' : ''} ${active ? 'active' : ''}`}>
               <span className="dot">{done ? <Icon name="check" size={14} /> : i + 1}</span>
-              <span>{s.label}{active && s.agent ? ` (${s.agent})` : ''}</span>
+              <span>{s.label}{active && s.agent && isAdmin ? ` (${s.agent})` : ''}</span>
             </div>
           );
         })}
       </div>
-      {run.retry_count > 0 && run.status !== 'running' && <div className="muted small">Vòng sửa lỗi: {run.retry_count}</div>}
-      {failed && <div className="error">Thất bại: {run.error}</div>}
+      {isAdmin && run.retry_count > 0 && run.status !== 'running' &&
+        <div className="muted small">Vòng sửa lỗi: {run.retry_count}</div>}
+      {failed && (isAdmin
+        ? <div className="error">Thất bại: {run.error}</div>
+        : <div className="error">{run.error || 'Mình chưa hoàn thành được yêu cầu này. Bạn thử lại nhé.'}</div>)}
     </div>
   );
 }

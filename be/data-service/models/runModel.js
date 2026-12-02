@@ -51,6 +51,15 @@ exports.listByConversation = async (conversationId) => {
   return r;
 };
 
+// Ưu tiên run đang chạy dở > web đang chạy được > run mới nhất
+exports.latestForConversation = async (conversationId) => {
+  const [r] = await pool.query(
+    `SELECT * FROM runs WHERE conversation_id=?
+     ORDER BY (status IN ('queued','planning','coding','testing','starting')) DESC,
+              (status='running') DESC, id DESC LIMIT 1`, [conversationId]);
+  return r[0] || null;
+};
+
 // Các run đang chạy (để tắt trước khi chạy web mới)
 exports.running = async () => {
   const [r] = await pool.query("SELECT * FROM runs WHERE status IN ('running','starting')");
