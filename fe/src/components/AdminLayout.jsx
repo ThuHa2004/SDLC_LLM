@@ -26,6 +26,7 @@ export default function AdminLayout({ title, subtitle, actions, children }) {
                 <NavLink to="/admin" end className={cls}><Icon name="grid" />Tổng quan</NavLink>
                 <NavLink to="/admin/users" className={cls}><Icon name="users" />Người dùng</NavLink>
                 <NavLink to="/admin/conversations" className={cls}><Icon name="chat" />Hội thoại</NavLink>
+                <NavLink to="/admin/settings" className={cls}><Icon name="gear" />Cấu hình hệ thống</NavLink>
                 <div className="adm-foot">
                     <div className="muted small">{user?.name} · {user?.email}</div>
                     <button className="adm-link" onClick={() => { localStorage.clear(); nav('/login'); }}><Icon name="out" />Đăng xuất</button>

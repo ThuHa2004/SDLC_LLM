@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   title VARCHAR(200) NOT NULL DEFAULT 'Cuộc trò chuyện mới',
   status ENUM('interviewing','spec_ready','generating','done') NOT NULL DEFAULT 'interviewing',
   summary TEXT NULL,              -- tóm tắt hội thoại (cache ngữ cảnh)
+  preview_port INT NULL,          -- cổng preview cố định của hội thoại
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -72,4 +73,25 @@ CREATE TABLE IF NOT EXISTS run_files (
   path VARCHAR(300) NOT NULL,
   kind ENUM('template','generated','edited') NOT NULL DEFAULT 'template',
   FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Cấu hình hệ thống do admin chỉnh (ưu tiên hơn .env). API key lưu dạng mã hóa.
+CREATE TABLE IF NOT EXISTS settings (
+  `key` VARCHAR(80) PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_by INT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Nhật ký thay đổi cấu hình (API key chỉ ghi dạng che)
+CREATE TABLE IF NOT EXISTS setting_changes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  `key` VARCHAR(80) NOT NULL,
+  old_value TEXT NULL,
+  new_value TEXT NULL,
+  changed_by INT NULL,
+  changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_changed_at (changed_at),
+  FOREIGN KEY (changed_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;

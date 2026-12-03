@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from typing import Dict, List
 
-from . import config
+from . import config, runtime
 from .schemas import Plan
 from .tools import safe_rel
 
@@ -58,8 +58,9 @@ def contract_segment(path: str) -> str:
 # ------------------------------------------------------------------ PLAN
 def validate_plan(plan: Plan, manifest: dict, project_dir: Path) -> List[str]:
     errs: List[str] = []
-    if len(plan.all_paths()) > config.MAX_FILES_PER_RUN:
-        errs.append(f"Plan quá lớn (> {config.MAX_FILES_PER_RUN} file). Hãy rút gọn.")
+    max_files = runtime.get_int("pipeline.max_files_per_run")
+    if len(plan.all_paths()) > max_files:
+        errs.append(f"Plan quá lớn (> {max_files} file). Hãy rút gọn.")
     seen = set()
     for t in plan.files_to_edit:
         try:

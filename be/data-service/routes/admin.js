@@ -4,6 +4,9 @@ const pool = require('../db');
 const conv = require('../models/conversationModel');
 const specs = require('../models/specModel');
 const { ok, fail, wrap } = require('../utils/response');
+const axios = require('axios');
+const settings = require('../services/settings');
+const AI_URL = (process.env.AI_URL || 'http://ai:8000').replace(/\/+$/, '');
 
 router.use((req, res, next) => (req.user?.role === 'admin' ? next() : fail(res, 'Chỉ admin được truy cập', 403)));
 
@@ -60,6 +63,36 @@ router.get('/conversations/:id', wrap(async (req, res) => {
     const [runs] = await pool.query(
         'SELECT id,template,status,port,error,started_at,finished_at FROM runs WHERE conversation_id=? ORDER BY id DESC', [c.id]);
     return ok(res, { conversation: c, owner, messages: await conv.messages(c.id), spec: await specs.latest(c.id), runs });
+}));
+
+// ---------------- CẤU HÌNH HỆ THỐNG
+router.get('/settings', wrap(async (req, res) => ok(res, await settings.forAdmin())));
+
+router.put('/settings', wrap(async (req, res) => {
+  const changes = req.body?.values;
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return fail(res, 'Thiếu values');
+  const r = await settings.update(changes, req.user.id);
+  if (!r.ok) return res.status(400).json({ success: false, data: { errors: r.errors }, message: 'Có mục cấu hình chưa hợp lệ' });
+  return ok(res, await settings.forAdmin(), 'Đã lưu cấu hình');
+}));
+
+// Thử gọi LLM bằng cấu hình đang nhập (chưa cần lưu). Ô API key để trống = dùng key đang lưu.
+router.post('/settings/test-ai', wrap(async (req, res) => {
+  const cur = await settings.all();
+  const b = req.body || {};
+  const payload = {
+    base_url: String(b.base_url || cur['ai.base_url']),
+    model: String(b.model || cur['ai.model']),
+    api_key: String(b.api_key || cur['ai.api_key'] || ''),
+    timeout: Number(cur['ai.timeout_sec']) || 60,
+  };
+  if (!payload.api_key) return ok(res, { ok: false, error: 'Chưa có API key' });
+  try {
+    const r = await axios.post(`${AI_URL}/admin/test-llm`, payload, { timeout: 90000 });
+    return ok(res, r.data);
+  } catch (e) {
+    return ok(res, { ok: false, error: e.response?.data?.detail || e.message });
+  }
 }));
 
 module.exports = router;

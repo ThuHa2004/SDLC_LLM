@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { post, errMsg } from '../api/client.js';
+import { get, post, errMsg } from '../api/client.js';
 import { Icon, Logo, BotAvatar, UserAvatar } from '../components/Icon.jsx';
 
 export default function LoginPage() {
@@ -10,6 +10,10 @@ export default function LoginPage() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  // Admin có thể tắt đăng ký / bật bảo trì (Cấu hình hệ thống)
+  const [cfg, setCfg] = useState({ allow_registration: true, maintenance: false });
+  useEffect(() => { get('/auth/config').then(setCfg).catch(() => { }); }, []);
+  useEffect(() => { if (!cfg.allow_registration && mode === 'register') setMode('login'); }, [cfg, mode]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -29,6 +33,7 @@ export default function LoginPage() {
           <Logo size={40} />
           <h1>{mode === 'login' ? 'Chào mừng trở lại' : 'Tạo tài khoản'}</h1>
           <p className="muted">Trò chuyện để AI tạo website bán hàng cho bạn.</p>
+          {cfg.maintenance && <div className="set-banner" role="status">{cfg.maintenance_message}</div>}
           {mode === 'register' && (
             <div className="field"><Icon name="user" /><input aria-label="Họ tên" placeholder="Họ tên" value={f.name} onChange={set('name')} /></div>
           )}
@@ -36,9 +41,11 @@ export default function LoginPage() {
           <div className="field"><Icon name="lock" /><input aria-label="Mật khẩu" type="password" placeholder="Mật khẩu (từ 6 ký tự)" required minLength={6} value={f.password} onChange={set('password')} /></div>
           {err && <div className="error" role="alert">{err}</div>}
           <button className="btn lg" disabled={busy}>{mode === 'login' ? 'Đăng nhập' : 'Đăng ký'}</button>
-          <button type="button" className="btn ghost lg" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
-            {mode === 'login' ? 'Chưa có tài khoản? Đăng ký' : 'Đã có tài khoản? Đăng nhập'}
-          </button>
+          {cfg.allow_registration ? (
+            <button type="button" className="btn ghost lg" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
+              {mode === 'login' ? 'Chưa có tài khoản? Đăng ký' : 'Đã có tài khoản? Đăng nhập'}
+            </button>
+          ) : <p className="muted small">Hệ thống hiện chưa mở đăng ký. Liên hệ quản trị viên để được cấp tài khoản.</p>}
         </form>
       </div>
       <div className="auth-art" aria-hidden="true">

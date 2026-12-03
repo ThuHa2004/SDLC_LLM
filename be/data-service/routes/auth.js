@@ -5,11 +5,25 @@ const jwt = require('jsonwebtoken');
 const users = require('../models/userModel');
 const auth = require('../middlewares/auth');
 const { ok, fail, wrap } = require('../utils/response');
+const settings = require('../services/settings');
 
 const sign = (u) =>
   jwt.sign({ id: u.id, email: u.email, name: u.name, role: u.role }, process.env.JWT_SECRET || 'dev-secret', { expiresIn: '7d' });
 
+// Thông tin công khai cho trang đăng nhập (không chứa bí mật)
+router.get('/config', wrap(async (req, res) => {
+  const s = await settings.all();
+  return ok(res, {
+    allow_registration: !!s['users.allow_registration'],
+    maintenance: !!s['system.maintenance'],
+    maintenance_message: s['system.maintenance'] ? s['system.maintenance_message'] : '',
+  });
+}));
+
 router.post('/register', wrap(async (req, res) => {
+  if (!(await settings.all())['users.allow_registration']) {
+    return fail(res, 'Hệ thống hiện chưa mở đăng ký tài khoản mới. Vui lòng liên hệ quản trị viên.', 403);
+  }
   const { email, password, name } = req.body || {};
   if (!email || !password || password.length < 6) return fail(res, 'Email và mật khẩu (>= 6 ký tự) là bắt buộc');
   if (await users.findByEmail(email)) return fail(res, 'Email đã tồn tại', 409);

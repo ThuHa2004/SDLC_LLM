@@ -9,6 +9,7 @@ const specs = require('../models/specModel');
 const runs = require('../models/runModel');
 const preview = require('../services/previewManager');
 const { ok, fail, wrap } = require('../utils/response');
+const { runQuotaExceeded } = require('../utils/quota');
 
 const { exec } = require('child_process');
 const util = require('util');
@@ -148,6 +149,13 @@ router.post('/:id/messages', wrap(async (req, res) => {
     await conv.addMessage(c.id, 'assistant', reply);
     if (ai.summary) await conv.update(c.id, { summary: ai.summary });
     return ok(res, { reply, ready: false, missing: [], spec: originalSpec, action: 'chat' });
+  }
+
+  // Hết lượt tạo/sửa trong ngày (cấu hình users.daily_run_limit): không tạo run, báo nhẹ nhàng
+  const quotaMsg = await runQuotaExceeded(req.user);
+  if (quotaMsg) {
+    await conv.addMessage(c.id, 'assistant', quotaMsg);
+    return ok(res, { reply: quotaMsg, ready: false, missing: [], spec: originalSpec, action: 'chat' });
   }
 
   const changeRequest = String(ai.change_request || content).trim();

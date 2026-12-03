@@ -230,6 +230,10 @@ def run_ui_suite(project_dir: Path, ctx: QaContext, rec: Recorder) -> None:
     if os.getenv("QA_BROWSER", "1") == "0":
         rec.skip("ui.disabled", G_UI, "Kiểm thử giao diện", "Đã tắt bằng QA_BROWSER=0")
         return
+    from .. import runtime
+    if not runtime.get("qa.browser_enabled"):
+        rec.skip("ui.disabled", G_UI, "Kiểm thử giao diện", "Admin đã tắt kiểm thử trình duyệt trong Cấu hình hệ thống")
+        return
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:

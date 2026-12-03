@@ -9,7 +9,7 @@ async function waitDb() {
       await pool.query('SELECT 1');
       return;
     } catch (e) {
-      console.log('Đợi MySQL...', i + 1);
+      console.log('Đợi MySQL...', i + 1, e.code || e.message);
       await new Promise((r) => setTimeout(r, 2000));
     }
   }
@@ -29,8 +29,17 @@ async function ensureAdmin() {
   console.log('Đã tạo admin mặc định:', email);
 }
 
+// Nâng cấp CSDL cũ: cột preview_port (cổng cố định của hội thoại) + bảng cấu hình hệ thống
+async function ensureSchema() {
+  const [cols] = await pool.query(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='conversations' AND COLUMN_NAME='preview_port'");
+  if (!cols.length) await pool.query('ALTER TABLE conversations ADD COLUMN preview_port INT NULL');
+  await require('./services/settings').ensureSchema();
+}
+
 (async () => {
   await waitDb();
+  await ensureSchema();
   await ensureAdmin();
   app.listen(5000, '0.0.0.0', () => console.log('data-service chạy ở cổng 5000'));
   // Bật lại các web con đang ghi "running" (vd sau khi khởi động lại máy)

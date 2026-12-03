@@ -415,3 +415,21 @@ body.drawer-open { overflow: hidden; }
 .qa-icon { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; background: #94a3b8; }
 .qa-pass .qa-icon { background: #059669; } .qa-fail .qa-icon { background: var(--danger); }
 .qa-warn .qa-icon { background: #d97706; } .qa code { color: #475569; word-break: break-all; }
+
+/* ---- Cấu hình hệ thống (admin) ---- */
+.set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-top: 16px; align-items: start; }
+.set-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
+.set-card h3 { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: center; }
+.set-card > p { margin: 4px 0 4px; }
+.set-field { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px dashed #eef2f7; }
+.set-field:last-of-type { border-bottom: 0; }
+.set-field.dirty { background: linear-gradient(90deg, var(--soft), transparent 70%); margin: 0 -18px; padding-left: 18px; padding-right: 18px; }
+.set-field input[type=text], .set-field input[type=number], .set-field input[type=password], .set-field textarea { width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--r); font: inherit; font-size: 14px; box-sizing: border-box; }
+.set-label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.switch { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; font-size: 14px; }
+.switch input { width: 18px; height: 18px; accent-color: var(--primary); }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; font-size: 12px; }
+.set-banner { background: #fef3c7; color: var(--warn); border: 1px solid #fde68a; border-radius: var(--r); padding: 10px 14px; font-size: 14px; margin: 12px 0; }
+.set-ok { background: #d1fae5; color: #047857; border-radius: var(--r); padding: 10px 14px; font-size: 14px; margin: 12px 0; }
+.set-h { margin: 28px 0 12px; font-size: 18px; }
+.set-val { max-width: 260px; word-break: break-all; color: var(--muted); }

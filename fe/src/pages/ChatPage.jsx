@@ -27,6 +27,15 @@ export default function ChatPage() {
   const justCreated = useRef(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true); // Thêm dòng này
 
+  // Chế độ bảo trì do admin bật trong Cấu hình hệ thống
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    const load = () => get('/auth/config').then((c) => setNotice(c.maintenance ? c.maintenance_message : '')).catch(() => { });
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
+  }, []);
+
   const loadList = useCallback(() => get('/conversations').then(setConvs).catch(() => { }), []);
   useEffect(() => { loadList(); }, [loadList]);
 
@@ -160,6 +169,7 @@ export default function ChatPage() {
       </aside>
 
       <main className="center">
+        {notice && <div className="set-banner" role="status">{notice}</div>}
         <ChatBox messages={messages} onSend={send} busy={busy} />
         {err && <div className="error pad" role="alert">{err}</div>}
       </main>

@@ -5,7 +5,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import config, handover, orchestrator
+from . import config, handover, llm, orchestrator
 from .skills import registry
 
 app = FastAPI(title="AI Agent Service")
@@ -125,3 +125,17 @@ def run_export(run_id: int, body: ExportIn):
 def run_zip(run_id: int):
     """Giữ tương thích: gói bàn giao khi không có Spec/Plan (hướng dẫn dùng mô tả chung của template)."""
     return _package(run_id, ExportIn())
+
+
+# ------------------------------------------------------------------ admin: kiểm tra kết nối LLM
+class TestLlmIn(BaseModel):
+    base_url: str
+    model: str
+    api_key: str
+    timeout: int = 60
+
+
+@app.post("/admin/test-llm")
+def admin_test_llm(body: TestLlmIn):
+    """Chỉ data-service gọi (route admin đã kiểm quyền). Dùng thử cấu hình trước khi lưu."""
+    return llm.test_connection(body.base_url, body.model, body.api_key, body.timeout)

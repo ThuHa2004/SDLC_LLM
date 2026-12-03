@@ -23,6 +23,7 @@ const runs = require('../models/runModel');
 const preview = require('../services/previewManager');
 
 const { ok, fail, wrap } = require('../utils/response');
+const { runQuotaExceeded } = require('../utils/quota');
 
 const AI_URL = (
   process.env.AI_URL || 'http://ai:8000'
@@ -205,6 +206,9 @@ router.post('/', wrap(async (req, res) => {
       400
     );
   }
+
+  const quotaMsg = await runQuotaExceeded(req.user);
+  if (quotaMsg) return fail(res, quotaMsg, 429);
 
   const selectedTemplate = template || 'ecommerce_basic';
 

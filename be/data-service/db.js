@@ -9,6 +9,10 @@ const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   charset: 'utf8mb4',
+  // MySQL 8 dùng caching_sha2_password: sau khi MySQL khởi động lại, lần đăng nhập đầu cần lấy khóa RSA
+  // của server. mysql2 >= 3.15 mặc định cấm việc này -> lỗi PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED, không kết nối được.
+  // Chỉ kết nối trong mạng nội bộ Docker nên cho phép.
+  allowPublicKeyRetrieval: true,
 });
 
 module.exports = pool;

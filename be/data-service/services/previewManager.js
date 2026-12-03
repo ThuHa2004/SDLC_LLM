@@ -4,10 +4,14 @@ const fs = require('fs');
 const path = require('path');
 const runModel = require('../models/runModel');
 const pool = require('../db');
+const settings = require('./settings');
 
 const OUTPUTS = process.env.OUTPUTS_DIR || '/app/outputs';
-const PORT_MIN = Number.parseInt(process.env.PREVIEW_PORT_MIN || '7000', 10);
-const PORT_MAX = Number.parseInt(process.env.PREVIEW_PORT_MAX || '7100', 10);
+// Dải cổng preview: admin chỉnh trong Cấu hình hệ thống (mặc định lấy PREVIEW_PORT_MIN/MAX trong .env)
+async function portRange() {
+  const s = await settings.all();
+  return [s['preview.port_min'], s['preview.port_max']];
+}
 const LBL = 'com.docker.compose.project';
 const projectName = (runId) => `run_${runId}`;
 const projectDir = (runId) => path.join(OUTPUTS, projectName(runId));
@@ -131,8 +135,24 @@ async function stopSiblings(convId, runId) {
 async function allocatePort(skip = new Set(), convId = null) {
   const reserved = await reservedPorts(convId);
   const used = new Set([...(await runModel.usedPorts()).map(Number), ...(await usedHostPorts()), ...reserved, ...skip]);
-  for (let p = PORT_MIN; p <= PORT_MAX; p++) if (!used.has(p)) return p;
+  const [min, max] = await portRange();
+  for (let p = min; p <= max; p++) if (!used.has(p)) return p;
   throw new Error('Hết cổng preview trống');
+}
+
+// Giới hạn số web con chạy đồng thời (preview.max_running; 0 = không giới hạn):
+// đủ chỗ thì thôi, thiếu thì tắt các web của hội thoại KHÁC đã bật lâu nhất. Dữ liệu (volume) vẫn giữ.
+async function enforceMaxRunning(convId) {
+  const limit = (await settings.all())['preview.max_running'];
+  if (!limit) return;
+  const [rows] = await pool.query(
+    `SELECT id FROM runs WHERE status IN ('running','starting') AND conversation_id <> ?
+     ORDER BY COALESCE(finished_at, started_at) ASC, id ASC`, [convId ?? 0]);
+  const extra = rows.length - (limit - 1);
+  for (const r of rows.slice(0, Math.max(0, extra))) {
+    console.log(`[preview] Vượt giới hạn ${limit} web chạy cùng lúc -> tắt run_${r.id}`);
+    await stopRun(r.id);
+  }
 }
 
 function writeEnv(runId, port) {
@@ -219,10 +239,15 @@ async function buildAndStart(runId) {
     const convId = await conversationOf(runId);
     if (convId) await stopSiblings(convId, runId);
     await removeProject(projectName(runId));
+    await enforceMaxRunning(convId);
 
     const skip = new Set();
     let port = convId ? await savedPort(convId) : null;
     if (port && (await usedHostPorts()).has(port)) port = null;   // cổng bị tiến trình lạ chiếm
+    if (port) {                                                    // admin đã đổi dải cổng
+      const [min, max] = await portRange();
+      if (port < min || port > max) port = null;
+    }
     if (!port) port = await allocatePort(skip, convId);
 
     let up;
@@ -320,4 +345,4 @@ async function reconcile() {
   }
 }
 
-module.exports = { cleanupTestData, projectName, projectDir, stopRun, stopAllExcept, allocatePort, buildAndStart, reconcile, isRunning, listPreviewProjects, usedHostPorts, removeProject, parseErrors };
+module.exports = { portRange, enforceMaxRunning, cleanupTestData, projectName, projectDir, stopRun, stopAllExcept, allocatePort, buildAndStart, reconcile, isRunning, listPreviewProjects, usedHostPorts, removeProject, parseErrors };

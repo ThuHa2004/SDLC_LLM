@@ -8,6 +8,7 @@ import AdminDashboard from './pages/admin/AdminDashboard.jsx';
 import AdminUsers from './pages/admin/AdminUsers.jsx';
 import AdminConversations from './pages/admin/AdminConversations.jsx';
 import AdminConversationDetail from './pages/admin/AdminConversationDetail.jsx';
+import AdminSettings from './pages/admin/AdminSettings.jsx';
 
 const me = () => {
   if (!localStorage.getItem('token')) return null;
@@ -40,6 +41,7 @@ export default function App() {
       <Route path="/admin/users" element={<AdminGuard><AdminUsers /></AdminGuard>} />
       <Route path="/admin/conversations" element={<AdminGuard><AdminConversations /></AdminGuard>} />
       <Route path="/admin/conversations/:id" element={<AdminGuard><AdminConversationDetail /></AdminGuard>} />
+      <Route path="/admin/settings" element={<AdminGuard><AdminSettings /></AdminGuard>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

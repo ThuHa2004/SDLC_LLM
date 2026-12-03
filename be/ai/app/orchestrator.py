@@ -21,7 +21,7 @@ from typing import Dict, List, Optional
 
 import requests
 
-from . import config, validator
+from . import config, runtime, validator
 from .agents.base import State
 from .agents.developer import Developer
 from .agents.interviewer import Interviewer
@@ -212,7 +212,8 @@ def _test_and_fix(run_id: int, state: State, dev: Developer) -> None:
     """Build / chẩn đoán / sửa theo file có bằng chứng. Không sửa file ngẫu nhiên."""
     state.build_started = True
     previous_signature = None
-    for rnd in range(config.MAX_FIX_ROUNDS + 1):
+    max_rounds = runtime.get_int('pipeline.max_fix_rounds')   # admin chỉnh trong Cấu hình hệ thống
+    for rnd in range(max_rounds + 1):
         _status(run_id, status='testing', current_agent='tester', retry_count=rnd)
         # report = Tester().run(state, changed=list(state.files.keys()))
         report = _run_tester(state)
@@ -235,7 +236,7 @@ def _test_and_fix(run_id: int, state: State, dev: Developer) -> None:
         sig_src = '\n'.join(failing) if failing else details + '\n' + (report.log or '')[-1200:]
         signature = hashlib.sha256(sig_src.encode()).hexdigest()
         
-        if rnd >= config.MAX_FIX_ROUNDS:
+        if rnd >= max_rounds:
             raise RuntimeError(f'Build vẫn lỗi sau {rnd} lần sửa: ' + details[-1300:])
         if signature == previous_signature:
             raise RuntimeError('Build trả lại lỗi y hệt sau lần sửa. Dừng để tránh sửa lan: ' + details[-1200:])

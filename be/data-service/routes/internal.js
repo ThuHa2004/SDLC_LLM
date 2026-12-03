@@ -4,11 +4,14 @@ const runs = require('../models/runModel');
 const conv = require('../models/conversationModel');
 const preview = require('../services/previewManager');
 const { ok, fail, wrap } = require('../utils/response');
+const settings = require('../services/settings');
 
 const validId = value => {
   const n = Number(value);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 };
+
+router.get('/settings', wrap(async (req, res) => ok(res, await settings.all())));
 
 router.post('/runs/:id/status', wrap(async (req, res) => {
   const id = validId(req.params.id);
