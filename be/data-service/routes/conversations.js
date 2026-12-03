@@ -96,11 +96,7 @@ router.delete('/:id', wrap(async (req, res) => {
   if (await runs.inProgress(c.id)) {
     return fail(res, 'AI đang tạo hoặc sửa website, chưa thể xóa lúc này.', 409);
   }
-  for (const r of await runs.listByConversation(c.id)) {   // xem ghi chú bên dưới
-    try { await preview.removeProject(preview.projectName(r.id), { removeVolumes: true }); }
-    catch (e) { console.error(`[delete] ${preview.projectName(r.id)}:`, e.message); }
-    fs.rmSync(preview.projectDir(r.id), { recursive: true, force: true });
-  }
+  for (const r of await runs.listByConversation(c.id)) await preview.purgeRun(r.id);   // xem ghi chú bên dưới
   await conv.remove(c.id);                                  // cascade xóa messages, specs, runs, run_files
   return ok(res, null, 'Đã xóa');
 }));

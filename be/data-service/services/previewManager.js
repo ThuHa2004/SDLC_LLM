@@ -82,6 +82,13 @@ async function removeProject(name, { removeVolumes = false } = {}) {
   }
 }
 
+// Xóa vĩnh viễn 1 run: container + volume dữ liệu web con + thư mục outputs/run_<id>. Lỗi Docker chỉ ghi log.
+async function purgeRun(runId) {
+  try { await removeProject(projectName(runId), { removeVolumes: true }); }
+  catch (e) { console.error(`[delete] ${projectName(runId)}:`, e.message); }
+  fs.rmSync(projectDir(runId), { recursive: true, force: true });
+}
+
 async function stopRun(runId) {
   await removeProject(projectName(runId));
   await runModel.update(runId, { status: 'stopped', port: null });
@@ -345,4 +352,4 @@ async function reconcile() {
   }
 }
 
-module.exports = { portRange, enforceMaxRunning, cleanupTestData, projectName, projectDir, stopRun, stopAllExcept, allocatePort, buildAndStart, reconcile, isRunning, listPreviewProjects, usedHostPorts, removeProject, parseErrors };
+module.exports = { purgeRun, portRange, enforceMaxRunning, cleanupTestData, projectName, projectDir, stopRun, stopAllExcept, allocatePort, buildAndStart, reconcile, isRunning, listPreviewProjects, usedHostPorts, removeProject, parseErrors };

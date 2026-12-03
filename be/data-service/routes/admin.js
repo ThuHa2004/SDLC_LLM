@@ -3,6 +3,7 @@ const router = require('express').Router();
 const pool = require('../db');
 const conv = require('../models/conversationModel');
 const specs = require('../models/specModel');
+const preview = require('../services/previewManager');
 const { ok, fail, wrap } = require('../utils/response');
 const axios = require('axios');
 const settings = require('../services/settings');
@@ -42,6 +43,30 @@ router.put('/users/:id/role', wrap(async (req, res) => {
     if (Number(req.params.id) === req.user.id) return fail(res, 'Không thể đổi quyền của chính mình');
     await pool.query('UPDATE users SET role=? WHERE id=?', [role, req.params.id]);
     return ok(res, null, 'Đã cập nhật quyền');
+}));
+
+// Xóa người dùng: tắt + xóa mọi web con của họ (container, dữ liệu, mã nguồn) rồi xóa tài khoản.
+// DB tự xóa theo (ON DELETE CASCADE): hội thoại, tin nhắn, Spec, run, run_files.
+// Token của người bị xóa hết hiệu lực ngay (middleware auth kiểm tra tài khoản trong DB mỗi request).
+router.delete('/users/:id', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return fail(res, 'id không hợp lệ');
+    if (id === req.user.id) return fail(res, 'Không thể tự xóa tài khoản của chính mình', 400);
+    const [[u]] = await pool.query('SELECT id,email,name,role FROM users WHERE id=?', [id]);
+    if (!u) return fail(res, 'Không tìm thấy người dùng', 404);
+    const [busy] = await pool.query(
+        `SELECT r.id FROM runs r JOIN conversations c ON c.id=r.conversation_id
+         WHERE c.user_id=? AND r.status IN ('queued','planning','coding','testing','starting')
+           AND r.started_at > (NOW() - INTERVAL 30 MINUTE) LIMIT 1`, [id]);
+    if (busy.length) return fail(res, 'Người dùng này đang có website được AI tạo/sửa. Hãy đợi xong rồi xóa.', 409);
+
+    const [rs] = await pool.query(
+        'SELECT r.id FROM runs r JOIN conversations c ON c.id=r.conversation_id WHERE c.user_id=?', [id]);
+    const [[cc]] = await pool.query('SELECT COUNT(*) n FROM conversations WHERE user_id=?', [id]);
+    for (const r of rs) await preview.purgeRun(r.id);
+    await pool.query('DELETE FROM users WHERE id=?', [id]);
+    console.log(`[admin] ${req.user.email} đã xóa người dùng #${u.id} (${u.role}), ${cc.n} hội thoại, ${rs.length} run`);
+    return ok(res, { id, conversations: cc.n, runs: rs.length }, `Đã xóa người dùng ${u.name || u.email}`);
 }));
 
 // Mọi hội thoại kèm chủ sở hữu; lọc theo ?user_id=
