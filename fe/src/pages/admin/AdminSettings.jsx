@@ -41,6 +41,14 @@ const GROUPS = [
     ],
   },
   {
+    title: 'Đăng nhập bằng Google', icon: 'lock', google: true,
+    desc: 'Cho phép người dùng đăng nhập nhanh bằng tài khoản Google. Tài khoản mới chỉ được tạo khi đang cho phép tự đăng ký.',
+    fields: [
+      { key: 'auth.google_client_id', label: 'Google OAuth Client ID', type: 'text', help: 'Tạo tại Google Cloud Console > APIs & Services > Credentials > OAuth client ID (loại Web application).' },
+      { key: 'auth.google_enabled', label: 'Hiện nút “Đăng nhập với Google”', type: 'bool' },
+    ],
+  },
+  {
     title: 'Bảo trì', icon: 'power',
     fields: [
       { key: 'system.maintenance', label: 'Bật chế độ bảo trì', type: 'bool', help: 'Người dùng vẫn đăng nhập và xem web đã tạo, nhưng không gửi tin, tạo, sửa hay bật web được. Admin không bị chặn.' },
@@ -183,6 +191,14 @@ export default function AdminSettings() {
                 </div>
               );
             })}
+            {g.google && (
+              <div className="muted small set-note">
+                Trong mục <b>Authorized JavaScript origins</b> của Client ID, thêm đúng địa chỉ đang mở Studio: <code>{location.origin}</code>.
+                {location.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(location.hostname) && (
+                  <div className="error small">Google chỉ chấp nhận địa chỉ https:// hoặc http://localhost. Địa chỉ IP dạng http://{location.host} sẽ bị Google từ chối; hãy dùng tên miền có HTTPS.</div>
+                )}
+              </div>
+            )}
             {g.icon === 'bot' && (
               <div className="row">
                 <button type="button" className="btn ghost small" onClick={testAi} disabled={test?.busy}>

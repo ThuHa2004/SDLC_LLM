@@ -4,7 +4,8 @@ SET NAMES utf8mb4;
 CREATE TABLE IF NOT EXISTS users (
   id INT AUTO_INCREMENT PRIMARY KEY,
   email VARCHAR(190) NOT NULL UNIQUE,
-  password_hash VARCHAR(255) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,     -- rỗng = tài khoản chỉ đăng nhập bằng Google
+  google_sub VARCHAR(64) NULL UNIQUE,      -- mã tài khoản Google đã liên kết
   name VARCHAR(120) NOT NULL,
   role ENUM('admin','user') NOT NULL DEFAULT 'user',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS runs (
   conversation_id INT NOT NULL,
   spec_id INT NULL,
   template VARCHAR(60) NOT NULL DEFAULT 'ecommerce_basic',
+  request TEXT NULL,               -- yêu cầu sửa của người dùng (NULL = lần tạo đầu)
   status ENUM('queued','planning','coding','testing','starting','running','failed','stopped') NOT NULL DEFAULT 'queued',
   current_agent VARCHAR(30) NULL,
   plan JSON NULL,

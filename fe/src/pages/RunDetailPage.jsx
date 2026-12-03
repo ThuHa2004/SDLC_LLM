@@ -7,6 +7,13 @@ import TestReport from '../components/TestReport.jsx';
 import PreviewFrame from '../components/PreviewFrame.jsx';
 import { get, downloadZip, errMsg } from '../api/client.js';
 
+// Trạng thái viết cho chủ shop
+const STATUS = {
+  running: ['Đang chạy', 'ok'], stopped: ['Đã tắt', ''], failed: ['Không thành công', 'bad'],
+  queued: ['Đang xử lý', 'warn'], planning: ['Đang xử lý', 'warn'], coding: ['Đang xử lý', 'warn'],
+  testing: ['Đang kiểm thử', 'warn'], starting: ['Đang khởi động', 'warn'],
+};
+
 export default function RunDetailPage() {
   const { id } = useParams();
   const [run, setRun] = useState(null);
@@ -31,9 +38,18 @@ export default function RunDetailPage() {
       <div className="page">
         <div className="row between">
           {/* <h2>Run #{run.id} <span className="tag">{run.status}</span></h2> */}
-          <h2>{isAdmin ? `Run #${run.id}` : 'Chi tiết phiên bản website'} <span className="tag">{run.status}</span></h2>
+          {isAdmin ? <h2>Run #{run.id} <span className="tag">{run.status}</span></h2> : (
+            <div>
+              <h2 style={{ marginBottom: 4 }}>{run.site_name || 'Website của bạn'} <span className={`tag ${STATUS[run.status]?.[1] || ''}`}>{STATUS[run.status]?.[0] || 'Đang xử lý'}</span></h2>
+              {run.attempt_no && (
+                <div className="muted">Lần {run.attempt_no} · {run.attempt_kind === 'create' ? 'Tạo website' : 'Chỉnh sửa'}
+                  {run.attempt_request ? `: “${run.attempt_request}”` : ''}</div>
+              )}
+            </div>
+          )}
           <div className="row">
-            <Link className="btn small ghost" to={`/c/${run.conversation_id}`}>← Hội thoại</Link>
+            {!isAdmin && <Link className="btn small ghost" to="/history">← Lịch sử</Link>}
+            <Link className="btn small ghost" to={`/c/${run.conversation_id}`}>Hội thoại</Link>
             <button className="btn small" onClick={() => downloadZip(run.id).catch((e) => alert(errMsg(e)))}
               disabled={!isAdmin && !['running', 'stopped'].includes(run.status)}>⬇ Tải mã nguồn & hướng dẫn</button>
           </div>

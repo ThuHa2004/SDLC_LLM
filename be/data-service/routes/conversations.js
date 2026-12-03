@@ -168,7 +168,8 @@ router.post('/:id/messages', wrap(async (req, res) => {
   const runId = await runs.create({
     conversationId: c.id,
     specId: specForRun.id,
-    template: base.template || 'ecommerce_basic'
+    template: base.template || 'ecommerce_basic',
+    request: changeRequest,            // hiện trong Lịch sử: "Lần N · Sửa: ..."
   });
 
   const LEAK = /\bRun\s*#?\d+\b|\b(?:web|api|db)\/[\w./\-]+|`[^`\n]+\.(?:jsx?|tsx?|css|html|json|sql)`/i;

@@ -41,7 +41,7 @@ export default function AdminUsers() {
                 <tbody>
                     {list.map((u) => (
                         <tr key={u.id}>
-                            <td><div className="who"><span className="avatar-u">{u.name?.[0]?.toUpperCase()}</span><div><b>{u.name}</b><div className="muted small">{u.email}</div></div></div></td>
+                            <td><div className="who"><span className="avatar-u">{u.name?.[0]?.toUpperCase()}</span><div><b>{u.name}</b>{!!u.google && <span className="tag gtag" title={u.has_password ? 'Đăng nhập bằng mật khẩu hoặc Google' : 'Chỉ đăng nhập bằng Google'}>Google</span>}<div className="muted small">{u.email}</div></div></div></td>
                             <td>
                                 <select aria-label="Vai trò" value={u.role} disabled={u.id === me.id} onChange={(e) => setRole(u, e.target.value)} className="sel-role">
                                     <option value="user">user</option><option value="admin">admin</option>

@@ -6,11 +6,12 @@ const parseJson = (row) => {
   return row;
 };
 
-exports.create = async ({ conversationId, specId, template }) => {
-  const [r] = await pool.query('INSERT INTO runs(conversation_id,spec_id,template) VALUES (?,?,?)', [
+exports.create = async ({ conversationId, specId, template, request = null }) => {
+  const [r] = await pool.query('INSERT INTO runs(conversation_id,spec_id,template,request) VALUES (?,?,?,?)', [
     conversationId,
     specId,
     template || 'ecommerce_basic',
+    request ? String(request).slice(0, 2000) : null,
   ]);
   return r.insertId;
 };

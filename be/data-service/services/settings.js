@@ -20,6 +20,11 @@ const SCHEMA = {
   'preview.max_running': { ...int(0, 200), def: 0 },              // 0 = không giới hạn
   'users.allow_registration': { type: 'bool', def: true },
   'users.daily_run_limit': { ...int(0, 1000), def: 0 },           // 0 = không giới hạn
+  'auth.google_enabled': { type: 'bool', def: false },
+  'auth.google_client_id': {
+    type: 'string', max: 200, env: 'GOOGLE_CLIENT_ID', def: '', allowEmpty: true,
+    pattern: /^[\w.-]+\.apps\.googleusercontent\.com$/, patternMsg: 'phải có dạng ....apps.googleusercontent.com',
+  },
   'system.maintenance': { type: 'bool', def: false },
   'system.maintenance_message': {
     type: 'string', max: 300,
@@ -154,8 +159,9 @@ function validate(key, spec, v) {
     if (s.length < 8 || s.length > 300 || /\s/.test(s)) return [null, 'API key không hợp lệ'];
     return [s];
   }
-  if (!s) return [null, 'không được để trống'];
+  if (!s) return spec.allowEmpty ? [''] : [null, 'không được để trống'];
   if (s.length > spec.max) return [null, `tối đa ${spec.max} ký tự`];
+  if (spec.pattern && !spec.pattern.test(s)) return [null, spec.patternMsg || 'không đúng định dạng'];
   return [s];
 }
 
@@ -179,6 +185,10 @@ async function update(changes, userId) {
   else if (pmax - pmin > 2000) errors['preview.port_max'] = 'dải cổng tối đa 2000 cổng';
   else if ([5000, 8000, 8080, 8081, 3306].some((p) => p >= pmin && p <= pmax)) {
     errors['preview.port_min'] = 'dải cổng không được chứa cổng của Studio (3306, 5000, 8000, 8080, 8081)';
+  }
+  // Bật đăng nhập Google thì phải có Client ID
+  if (pick('auth.google_enabled') && !pick('auth.google_client_id')) {
+    errors['auth.google_client_id'] = 'cần nhập Client ID trước khi bật đăng nhập Google';
   }
   if (Object.keys(errors).length) return { ok: false, errors };
 

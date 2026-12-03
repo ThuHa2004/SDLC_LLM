@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post, errMsg } from '../api/client.js';
 import { Icon, Logo, BotAvatar, UserAvatar } from '../components/Icon.jsx';
@@ -15,14 +15,48 @@ export default function LoginPage() {
   useEffect(() => { get('/auth/config').then(setCfg).catch(() => { }); }, []);
   useEffect(() => { if (!cfg.allow_registration && mode === 'register') setMode('login'); }, [cfg, mode]);
 
+  const done = (d) => {
+    localStorage.setItem('token', d.token);
+    localStorage.setItem('user', JSON.stringify(d.user));
+    nav(d.user?.role === 'admin' ? '/admin' : '/', { replace: true });
+  };
+
+  // Nút "Đăng nhập với Google" (Google Identity Services) — chỉ hiện khi admin đã bật và nhập Client ID
+  const gBtn = useRef(null);
+  useEffect(() => {
+    const clientId = cfg.google_client_id;
+    if (!clientId || !gBtn.current) return;
+    const render = () => {
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: async ({ credential }) => {
+          setErr(''); setBusy(true);
+          try { done(await post('/auth/google', { credential })); } catch (ex) { setErr(errMsg(ex)); } finally { setBusy(false); }
+        },
+      });
+      window.google.accounts.id.renderButton(gBtn.current, {
+        theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', locale: 'vi',
+        width: Math.min(gBtn.current.offsetWidth || 360, 400),
+      });
+    };
+    if (window.google?.accounts?.id) { render(); return; }
+    let tag = document.getElementById('gsi-script');
+    if (!tag) {
+      tag = document.createElement('script');
+      tag.id = 'gsi-script'; tag.src = 'https://accounts.google.com/gsi/client'; tag.async = true;
+      document.head.appendChild(tag);
+    }
+    tag.addEventListener('load', render);
+    tag.addEventListener('error', () => setErr('Không tải được dịch vụ đăng nhập Google. Kiểm tra kết nối mạng.'));
+    return () => tag.removeEventListener('load', render);
+  }, [cfg.google_client_id]);
+
   const submit = async (e) => {
     e.preventDefault();
     setErr(''); setBusy(true);
     try {
       const d = await post(mode === 'login' ? '/auth/login' : '/auth/register', f);
-      localStorage.setItem('token', d.token);
-      localStorage.setItem('user', JSON.stringify(d.user));
-      nav(d.user?.role === 'admin' ? '/admin' : '/', { replace: true });
+      done(d);
     } catch (ex) { setErr(errMsg(ex)); } finally { setBusy(false); }
   };
 
@@ -41,6 +75,12 @@ export default function LoginPage() {
           <div className="field"><Icon name="lock" /><input aria-label="Mật khẩu" type="password" placeholder="Mật khẩu (từ 6 ký tự)" required minLength={6} value={f.password} onChange={set('password')} /></div>
           {err && <div className="error" role="alert">{err}</div>}
           <button className="btn lg" disabled={busy}>{mode === 'login' ? 'Đăng nhập' : 'Đăng ký'}</button>
+          {cfg.google_client_id && (
+            <>
+              <div className="or"><span>hoặc</span></div>
+              <div ref={gBtn} className="gbtn" />
+            </>
+          )}
           {cfg.allow_registration ? (
             <button type="button" className="btn ghost lg" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
               {mode === 'login' ? 'Chưa có tài khoản? Đăng ký' : 'Đã có tài khoản? Đăng nhập'}

@@ -31,6 +31,7 @@ router.get('/stats', wrap(async (req, res) => {
 router.get('/users', wrap(async (req, res) => {
     const [r] = await pool.query(
         `SELECT u.id,u.email,u.name,u.role,u.created_at,
+       (u.google_sub IS NOT NULL) AS google, (u.password_hash <> '') AS has_password,
        (SELECT COUNT(*) FROM conversations c WHERE c.user_id=u.id) AS conversations,
        (SELECT COUNT(*) FROM runs r JOIN conversations c ON c.id=r.conversation_id WHERE c.user_id=u.id) AS runs
      FROM users u ORDER BY u.id DESC`);

@@ -34,6 +34,12 @@ async function ensureSchema() {
   const [cols] = await pool.query(
     "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='conversations' AND COLUMN_NAME='preview_port'");
   if (!cols.length) await pool.query('ALTER TABLE conversations ADD COLUMN preview_port INT NULL');
+  const [g] = await pool.query(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='google_sub'");
+  if (!g.length) await pool.query('ALTER TABLE users ADD COLUMN google_sub VARCHAR(64) NULL UNIQUE AFTER password_hash');
+  const [rq] = await pool.query(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='runs' AND COLUMN_NAME='request'");
+  if (!rq.length) await pool.query('ALTER TABLE runs ADD COLUMN request TEXT NULL AFTER template');
   await require('./services/settings').ensureSchema();
 }
 

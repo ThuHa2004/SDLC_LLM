@@ -9,6 +9,7 @@ const { ok, fail, wrap } = require('../utils/response');
 const { forUser } = require('../utils/publicRun');
 const axios = require('axios');
 const specs = require('../models/specModel');
+const history = require('../services/history');
 const AI_URL = (process.env.AI_URL || 'http://ai:8000').replace(/\/+$/, '');
 
 // router.get('/', wrap(async (req, res) => ok(res, await runs.listForUser(req.user) .map((r) => forUser(r, req.user)))));
@@ -17,6 +18,9 @@ router.get('/', wrap(async (req, res) => {
   const rows = await runs.listForUser(req.user);
   return ok(res, rows.map((r) => forUser(r, req.user)));
 }));
+
+// Lịch sử theo website (trang "Lịch sử" của người dùng)
+router.get('/history', wrap(async (req, res) => ok(res, await history.forUser(req.user.id))));
 
 async function load(req, res) {
   const r = await runs.get(req.params.id);
@@ -35,7 +39,13 @@ router.get('/:id', wrap(async (req, res) => {
     r.port = null;
   }
   // return ok(res, { ...r, files: await runs.files(r.id) });
-  return ok(res, { ...forUser(r, req.user), files: await runs.files(r.id) });
+  const [site] = await history.forUser((await conv.get(r.conversation_id, req.user)).user_id, r.conversation_id);
+  const attempt = site?.attempts.find((x) => x.id === r.id);
+  return ok(res, {
+    ...forUser(r, req.user), files: await runs.files(r.id),
+    site_name: site?.name || null, attempt_no: attempt?.no || null, attempt_kind: attempt?.kind || null,
+    attempt_request: attempt?.request || '',
+  });
 }));
 
 // Đọc nội dung 1 file (chặn path traversal)
