@@ -58,11 +58,57 @@ export default function ChatPage() {
 
   // Theo dõi tiến trình tạo web
   useEffect(() => {
-    if (!run || FINISHED.includes(run.status)) return undefined;
-    if (run.status === 'running' && !run.current_agent) return undefined;
-    const t = setInterval(() => get(`/runs/${run.id}`).then(setRun).catch(() => { }), 3000);
-    return () => clearInterval(t);
-  }, [run]);
+    if (!run?.id) return undefined;
+
+    if (
+      FINISHED.includes(run.status) &&
+      run.status !== 'running'
+    ) {
+      return undefined;
+    }
+
+    // Tiếp tục polling nếu website đang chạy
+    // nhưng chưa nhận được URL công khai.
+    if (
+      run.status === 'running' &&
+      !run.current_agent &&
+      run.preview_url
+    ) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+
+    const timer = setInterval(async () => {
+      if (inFlight) return;
+
+      inFlight = true;
+
+      try {
+        const data = await get(`/runs/${run.id}`);
+
+        if (!cancelled) {
+          setRun(data);
+        }
+      } catch (_) {
+        // Tiếp tục thử ở lần polling sau.
+      } finally {
+        inFlight = false;
+      }
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+
+  }, [
+    run?.id,
+    run?.status,
+    run?.current_agent,
+    run?.preview_url
+  ]);
 
   const send = async (text) => {
     setErr(''); setBusy(true);
@@ -121,7 +167,7 @@ export default function ChatPage() {
     loadList();
   };
 
-  const showPreview = run && run.status === 'running' && run.port;
+  const showPreview = run && run.status === 'running' && Boolean(run.preview_url);
 
   return (
   <div className="app">
@@ -202,7 +248,33 @@ export default function ChatPage() {
           <div className="pad">
             <ProgressBar run={run} />
             <TestReport run={run} />
-            {showPreview && <PreviewFrame port={run.port} />}
+            {showPreview && (
+              <PreviewFrame url={run.preview_url} />
+            )}
+
+            {run.status === 'running' && !run.preview_url && (
+              <div
+                className="muted"
+                style={{
+                  marginTop: 12,
+                  padding: 20,
+                  textAlign: 'center',
+                  border: '1px solid #e5e7eb',
+                  borderRadius: 12
+                }}
+              >
+                <p>
+                  {run.current_agent
+                    ? 'Website đang được kiểm thử và hoàn thiện...'
+                    : 'Đang kích hoạt tên miền công khai...'}
+                </p>
+
+                <small>
+                  Bản xem trước sẽ tự động hiển thị khi sẵn sàng.
+                </small>
+              </div>
+            )}
+
             <div className="row">
               {run.status === 'running' && <button className="btn small ghost" onClick={stop}><Icon name="power" size={15} />Tắt web</button>}
               {run.status === 'stopped' && <button className="btn small" onClick={restart} disabled={busy}><Icon name="play" size={14} />Bật lại web</button>}
@@ -215,49 +287,4 @@ export default function ChatPage() {
     </div>
   </div>
 );
-
-//   return (
-//     <div className="app">
-//       <Header />
-//       <div className="layout">
-//         <aside className="side">
-//           <button className="btn" onClick={() => nav('/')}><Icon name="plus" size={16} />Cuộc trò chuyện mới</button>
-//           <div className="side-title">Gần đây</div>
-//           <div className="conv-list">
-//             {convs.map((c) => (
-//               <div key={c.id} className={`conv ${String(c.id) === String(id) ? 'sel' : ''}`}>
-//                 <Link to={`/c/${c.id}`}><Icon name="chat" size={16} /><span>{c.title}</span></Link>
-//                 <button className="x" onClick={() => removeConv(c.id)} title="Xóa" aria-label="Xóa cuộc trò chuyện"><Icon name="trash" size={14} /></button>
-//               </div>
-//             ))}
-//           </div>
-//         </aside>
-
-//         <main className="center">
-//           <ChatBox messages={messages} onSend={send} busy={busy} />
-//           {err && <div className="error pad" role="alert">{err}</div>}
-//         </main>
-
-//         <section className="right">
-//           <div className="tabs">
-//             <button className={tab === 'spec' ? 'on' : ''} onClick={() => setTab('spec')}>Yêu cầu</button>
-//             <button className={tab === 'run' ? 'on' : ''} onClick={() => setTab('run')} disabled={!run}>Tiến trình & Preview</button>
-//           </div>
-//           {tab === 'spec' && <SpecEditor spec={spec} ready={ready} busy={busy} onSave={saveSpec} onConfirm={confirmAndGenerate} />}
-//           {tab === 'run' && run && (
-//             <div className="pad">
-//               <ProgressBar run={run} />
-//               {showPreview && <PreviewFrame port={run.port} />}
-//               <div className="row">
-//                 {run.status === 'running' && <button className="btn small ghost" onClick={stop}><Icon name="power" size={15} />Tắt web</button>}
-//                 {run.status === 'stopped' && <button className="btn small" onClick={restart} disabled={busy}><Icon name="play" size={14} />Bật lại web</button>}
-//                 <button className="btn small ghost" onClick={() => downloadZip(run.id)} disabled={!['running', 'stopped', 'failed', 'ready'].includes(run.status)}><Icon name="dl" size={15} />Tải ZIP</button>
-//                 <Link className="btn small ghost" to={`/runs/${run.id}`}><Icon name="code" size={15} />Xem file</Link>
-//               </div>
-//             </div>
-//           )}
-//         </section>
-//       </div>
-//     </div>
-//   );
 }

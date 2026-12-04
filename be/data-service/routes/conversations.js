@@ -1,5 +1,8 @@
 // Hội thoại: chưa có web -> Interviewer; đã có web -> Reviser.
-const { forUser, forUserMessage } = require('../utils/publicRun');
+const {
+  forUserWithPreview,
+  forUserMessage
+} = require('../utils/publicRun');
 const router = require('express').Router();
 const axios = require('axios');
 const fs = require('fs');
@@ -86,7 +89,9 @@ router.get('/:id', wrap(async (req, res) => {
   const run = await runs.latestForConversation(c.id);
   return ok(res, {
     conversation: c, messages, spec: await specs.latest(c.id),
-    run: run ? forUser(run, req.user) : null,
+    run: run
+      ? await forUserWithPreview(run, req.user)
+      : null,
   });
 }));
 

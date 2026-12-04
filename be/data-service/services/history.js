@@ -2,6 +2,7 @@
 // Không trả mã run, template, cổng hay lỗi kỹ thuật (chỉ câu lỗi thân thiện).
 const pool = require('../db');
 const { publicError } = require('../utils/publicRun');
+const domainManager = require('./domainManager');
 
 const IN_PROGRESS = ['queued', 'planning', 'coding', 'testing', 'starting'];
 const parse = (v) => { if (!v) return {}; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (_) { return {}; } };
@@ -35,7 +36,7 @@ async function forUser(userId, conversationId = null) {
     `SELECT conversation_id, content, created_at FROM messages
      WHERE conversation_id IN (?) AND role='user' ORDER BY id`, [ids]);
 
-  const sites = convs.map((c) => {
+  const sites = await Promise.all(convs.map(async(c) => {
     const spec = parse(c.spec);
     const mine = runs.filter((r) => r.conversation_id === c.id);
     const attempts = mine.map((r, i) => {
@@ -57,7 +58,30 @@ async function forUser(userId, conversationId = null) {
         finished_at: r.finished_at,
       };
     });
-    const live = mine.find((r) => r.status === 'running');
+    const running = mine.filter(r => r.status === 'running');
+
+    let live = running[running.length - 1] || null;
+    let previewUrl = null;
+
+    // Tìm đúng Run đang sở hữu định tuyến công khai.
+    for (const candidate of [...running].reverse()) {
+      try {
+        const url = await domainManager
+          .getActivePreviewUrl(candidate.id);
+
+        if (url) {
+          live = candidate;
+          previewUrl = url;
+          break;
+        }
+      } catch (err) {
+        console.error(
+          `[history-preview] run_${candidate.id}:`,
+          err.message
+        );
+      }
+    }
+
     const last = attempts[attempts.length - 1];
     return {
       conversation_id: c.id,
@@ -67,11 +91,12 @@ async function forUser(userId, conversationId = null) {
       updated_at: last?.started_at || c.updated_at,
       live: !!live,
       port: live?.port || null,           // để nút "Mở website"
+      preview_url: previewUrl,
       working: attempts.some((a) => a.result === 'working'),
       versions: attempts.filter((a) => a.result !== 'failed').length,
       attempts: attempts.reverse(),        // mới nhất trước
     };
-  });
+  }));
   return sites.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
 }
 

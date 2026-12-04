@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS conversations (
   status ENUM('interviewing','spec_ready','generating','done') NOT NULL DEFAULT 'interviewing',
   summary TEXT NULL,              -- tóm tắt hội thoại (cache ngữ cảnh)
   preview_port INT NULL,          -- cổng preview cố định của hội thoại
+  preview_slug VARCHAR(63) NULL UNIQUE,
+  preview_route_status VARCHAR(20) NOT NULL DEFAULT 'inactive',
+  preview_active_run_id INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE

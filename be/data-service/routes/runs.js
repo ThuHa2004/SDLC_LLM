@@ -6,7 +6,7 @@ const runs = require('../models/runModel');
 const conv = require('../models/conversationModel');
 const preview = require('../services/previewManager');
 const { ok, fail, wrap } = require('../utils/response');
-const { forUser } = require('../utils/publicRun');
+const { forUserWithPreview } = require('../utils/publicRun');
 const axios = require('axios');
 const specs = require('../models/specModel');
 const history = require('../services/history');
@@ -16,7 +16,12 @@ const AI_URL = (process.env.AI_URL || 'http://ai:8000').replace(/\/+$/, '');
 
 router.get('/', wrap(async (req, res) => {
   const rows = await runs.listForUser(req.user);
-  return ok(res, rows.map((r) => forUser(r, req.user)));
+
+  const result = await Promise.all(
+    rows.map(r => forUserWithPreview(r, req.user))
+  );
+
+  return ok(res, result);
 }));
 
 // Lịch sử theo website (trang "Lịch sử" của người dùng)
@@ -42,8 +47,12 @@ router.get('/:id', wrap(async (req, res) => {
   const [site] = await history.forUser((await conv.get(r.conversation_id, req.user)).user_id, r.conversation_id);
   const attempt = site?.attempts.find((x) => x.id === r.id);
   return ok(res, {
-    ...forUser(r, req.user), files: await runs.files(r.id),
-    site_name: site?.name || null, attempt_no: attempt?.no || null, attempt_kind: attempt?.kind || null,
+    ...(await forUserWithPreview(r, req.user)),
+    files: await runs.files(r.id),
+
+    site_name: site?.name || null,
+    attempt_no: attempt?.no || null,
+    attempt_kind: attempt?.kind || null,
     attempt_request: attempt?.request || '',
   });
 }));

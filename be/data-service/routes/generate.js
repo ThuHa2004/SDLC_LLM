@@ -264,6 +264,14 @@ router.post('/:runId/start', wrap(async (req, res) => {
   }
 
   console.log(`[Run ${run.id}] Yêu cầu bật lại website`);
+  
+  if (run.report?.ok !== true) {
+    return fail(
+      res,
+      'Phiên bản chưa hoàn thành kiểm thử thành công.',
+      409
+    );
+  }
 
   const report = await preview.buildAndStart(run.id);
 
@@ -291,10 +299,28 @@ router.post('/:runId/start', wrap(async (req, res) => {
     error: null
   });
 
+  // Chỉ public lại phiên bản đã từng kiểm thử thành công.
+  const completed = await runs.get(run.id);
+
+  let publication = {
+    ok: false,
+    preview_url: null
+  };
+
+  if (completed?.report?.ok === true) {
+    publication = await preview.publishPreview(run.id);
+  }
+
   return ok(
     res,
-    { port: report.port },
-    'Website đã chạy'
+    {
+      port: report.port,
+      preview_url: publication.preview_url || null,
+      preview_published: publication.ok === true
+    },
+    publication.ok
+      ? 'Website đã chạy và được kích hoạt tên miền'
+      : 'Website đã chạy nhưng chưa kích hoạt tên miền'
   );
 }));
 

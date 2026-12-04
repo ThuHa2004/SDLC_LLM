@@ -410,12 +410,38 @@ def _theme_inputs(s: Optional[Spec]):
 
 
 def _restore_base(base_run_id: int) -> bool:
-    """Sửa thất bại sau khi đã đụng tới web đang chạy -> build + bật lại phiên bản trước."""
+    """Khôi phục container và tên miền của phiên bản trước."""
     try:
-        r = requests.post(f"{config.DATA_SERVICE_URL}/internal/runs/{base_run_id}/build",
-                          headers={"x-internal-token": config.INTERNAL_TOKEN}, timeout=900)
-        return bool(r.json().get("data", {}).get("ok"))
-    except Exception as e:  # noqa: BLE001
+        r = requests.post(
+            f"{config.DATA_SERVICE_URL}/internal/runs/{base_run_id}/restore",
+            headers={
+                "x-internal-token": config.INTERNAL_TOKEN
+            },
+            timeout=960
+        )
+
+        r.raise_for_status()
+
+        result = r.json().get("data", {})
+
+        restored = (
+            result.get("ok") is True
+            and bool(result.get("preview_url"))
+        )
+
+        if restored:
+            print(
+                f"[rollback] Restored run_{base_run_id}: "
+                f"{result.get('preview_url')}"
+            )
+        else:
+            print(
+                f"[rollback] Failed to restore run_{base_run_id}"
+            )
+
+        return restored
+
+    except Exception as e:
         print("[orchestrator] bật lại web cũ lỗi:", e)
         return False
 

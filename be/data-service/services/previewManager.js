@@ -5,6 +5,7 @@ const path = require('path');
 const runModel = require('../models/runModel');
 const pool = require('../db');
 const settings = require('./settings');
+const domainManager = require('./domainManager');
 
 const OUTPUTS = process.env.OUTPUTS_DIR || '/app/outputs';
 // Dải cổng preview: admin chỉnh trong Cấu hình hệ thống (mặc định lấy PREVIEW_PORT_MIN/MAX trong .env)
@@ -64,8 +65,20 @@ async function isRunning(runId) {
 
 // Preserve volumes by default. Use removeVolumes only for an explicit reset.
 async function removeProject(name, { removeVolumes = false } = {}) {
-  if (!/^run_\d+$/.test(name)) throw new Error('Invalid preview project name');
-  const dir = projectDir(Number(name.slice(4)));
+  if (!/^run_\d+$/.test(name)) {
+    throw new Error('Invalid preview project name');
+  }
+
+  const runId = Number(name.slice(4));
+
+  // Gỡ định tuyến trước khi dừng container.
+  const run = await runModel.get(runId);
+
+  if (run) {
+    await domainManager.unregisterRoute(runId);
+  }
+
+  const dir = projectDir(runId);
   const hasCompose = fs.existsSync(path.join(dir, 'docker-compose.yml'));
   if (hasCompose) {
     const args = ['compose', '-p', name, 'down', '--remove-orphans'];
@@ -84,9 +97,25 @@ async function removeProject(name, { removeVolumes = false } = {}) {
 
 // Xóa vĩnh viễn 1 run: container + volume dữ liệu web con + thư mục outputs/run_<id>. Lỗi Docker chỉ ghi log.
 async function purgeRun(runId) {
-  try { await removeProject(projectName(runId), { removeVolumes: true }); }
-  catch (e) { console.error(`[delete] ${projectName(runId)}:`, e.message); }
-  fs.rmSync(projectDir(runId), { recursive: true, force: true });
+  try {
+    await removeProject(projectName(runId), {
+      removeVolumes: true
+    });
+  } catch (e) {
+    console.error(
+      `[delete] ${projectName(runId)}:`,
+      e.message
+    );
+
+    // Không tiếp tục xóa khi chưa dọn dẹp
+    // định tuyến và container thành công.
+    throw e;
+  }
+
+  fs.rmSync(projectDir(runId), {
+    recursive: true,
+    force: true
+  });
 }
 
 async function stopRun(runId) {
@@ -236,7 +265,7 @@ async function waitHttp(url, seconds, accept = (s) => s >= 200 && s < 400) {
   return false;
 }
 
-async function buildAndStart(runId) {
+async function buildAndStart(runId, { forTesting = false } = {}) {
   const dir = projectDir(runId);
   if (!fs.existsSync(path.join(dir, 'docker-compose.yml'))) {
     return { ok: false, errors: [{ file: 'docker-compose.yml', message: 'Không tìm thấy docker-compose.yml' }], log: '' };
@@ -294,8 +323,48 @@ async function buildAndStart(runId) {
       const combined = `${up.out}\n${logs.out}\nPreview HTTP health check failed at port ${port}`;
       return { ok: false, errors: parseErrors(combined), log: tail(combined) };
     }
-    await runModel.update(runId, { status: 'running', finished_at: new Date() });
-    return { ok: true, errors: [], log: tail(up.out), port };
+    
+    if (forTesting) {
+      await runModel.update(runId, {
+        status: 'testing',
+        current_agent: 'tester',
+        finished_at: null
+      });
+    } else {
+      await runModel.update(runId, {
+        status: 'running',
+        finished_at: new Date()
+      });
+    }
+
+    // Chuẩn bị tên miền cho website.
+    // Chưa kích hoạt public route tại bước này.
+    let previewSlug = null;
+
+    try {
+      const domain = await domainManager.ensureSlugForRun(runId);
+
+      previewSlug = domain.slug;
+
+      console.log(
+        `[domain] run_${runId}: slug=${previewSlug}`
+      );
+    } catch (domainError) {
+      console.error(
+        `[domain] Cannot allocate slug for run_${runId}:`,
+        domainError.message
+      );
+    }
+
+    // Lỗi cấp tên miền không làm thay đổi
+    // kết quả build website hiện tại.
+    return {
+      ok: true,
+      errors: [],
+      log: tail(up.out),
+      port,
+      preview_slug: previewSlug
+    };
   } catch (err) {
     const message = `Preview manager exception: ${err.message}`;
     return { ok: false, errors: [{ file: '(hạ tầng)', message }], log: message };
@@ -334,22 +403,360 @@ async function cleanupTestData(runId) {
   return { ok: r.ok, log: `tables(user_id)=${tables.join(',') || '-'} ${tail(out, 600)}`.trim() };
 }
 
+
 async function reconcile() {
-  for (const run of await runModel.running()) {
+  console.log('[reconcile] Starting preview recovery');
+
+  const summary = {
+    restored: 0,
+    published: 0,
+    legacy: 0,
+    skipped: 0,
+    failed: 0
+  };
+
+  const candidates = await runModel.reconcileCandidates();
+
+  for (const run of candidates) {
+    const name = projectName(run.id);
     const dir = projectDir(run.id);
-    if (!fs.existsSync(path.join(dir, 'docker-compose.yml')) || !run.port) {
-      await runModel.update(run.id, { status: 'stopped', port: null });
-      continue;
+
+    try {
+      // Không can thiệp vào tác vụ AI có thể vẫn đang chạy.
+      if (['starting', 'testing'].includes(run.status)) {
+        console.warn(
+          `[reconcile] ${name}: unfinished task, skipped`
+        );
+
+        // Gỡ public route nếu tác vụ chưa hoàn thành
+        // đang sở hữu tên miền.
+        await domainManager.unregisterRoute(run.id);
+
+        summary.skipped++;
+        continue;
+      }
+
+      // Chỉ khôi phục website đã hoàn thành QA.
+      const eligible =
+        run.status === 'running' &&
+        run.report?.ok === true &&
+        run.current_agent == null;
+
+      if (!eligible) {
+        await domainManager.unregisterRoute(run.id);
+
+        console.warn(
+          `[reconcile] ${name}: not eligible for recovery`
+        );
+
+        summary.skipped++;
+        continue;
+      }
+
+      // Kiểm tra source code.
+      if (!fs.existsSync(
+        path.join(dir, 'docker-compose.yml')
+      )) {
+        throw new Error('Missing docker-compose.yml');
+      }
+
+      if (!fs.existsSync(path.join(dir, '.env'))) {
+        throw new Error('Missing preview .env');
+      }
+
+      // Kiểm tra port.
+      const port = await domainManager.validatePort(
+        run.port
+      );
+
+      if (port !== Number(run.preview_port)) {
+        throw new Error(
+          'Run port differs from conversation port'
+        );
+      }
+
+      const [conflicts] = await pool.query(
+        `SELECT id
+         FROM conversations
+         WHERE preview_port = ?
+           AND id <> ?`,
+        [port, run.conversation_id]
+      );
+
+      if (conflicts.length) {
+        throw new Error('Preview port ownership conflict');
+      }
+
+      // Không khôi phục Run cũ nếu Run khác
+      // đang sở hữu tên miền của Conversation.
+      if (
+        run.preview_active_run_id &&
+        Number(run.preview_active_run_id) !== Number(run.id)
+      ) {
+        console.warn(
+          `[reconcile] ${name}: another run owns route`
+        );
+
+        summary.skipped++;
+        continue;
+      }
+
+      // Khởi động container từ image hiện có.
+      // Không build lại source code.
+      const up = await sh([
+        'compose',
+        '-p',
+        name,
+        'up',
+        '-d',
+        '--no-build',
+        '--wait',
+        '--wait-timeout',
+        '120'
+      ], {
+        cwd: dir,
+        timeout: 180000
+      });
+
+      if (!up.ok) {
+        throw new Error(
+          `Docker startup failed: ${tail(up.out, 500)}`
+        );
+      }
+
+      // Xác nhận container thực tế sở hữu đúng port.
+      await domainManager.verifyRunPort(run.id, port);
+
+      // Kiểm tra HTTP website.
+      const bases = [
+        `http://host.docker.internal:${port}`,
+        `http://172.17.0.1:${port}`
+      ];
+
+      let base = null;
+
+      for (const url of bases) {
+        if (await waitHttp(url + '/', 20)) {
+          base = url;
+          break;
+        }
+      }
+
+      if (!base) {
+        throw new Error('Website HTTP health check failed');
+      }
+
+      // Kiểm tra API đối với template ecommerce.
+      if (
+        String(run.template || '')
+          .startsWith('ecommerce_basic')
+      ) {
+        const apiHealthy = await waitHttp(
+          base + '/api/products',
+          30,
+          status => status >= 200 && status < 300
+        );
+
+        if (!apiHealthy) {
+          throw new Error('Website API health check failed');
+        }
+      }
+
+      summary.restored++;
+
+      // Website cũ hoặc website chưa từng được public:
+      // không tự ý cấp hoặc kích hoạt tên miền.
+      const shouldPublish =
+        Boolean(run.preview_slug) &&
+        Number(run.preview_active_run_id) === Number(run.id) &&
+        ['active', 'pending', 'error'].includes(
+          run.preview_route_status
+        );
+
+      if (!shouldPublish) {
+        console.log(
+          `[reconcile] ${name}: restored without public route`
+        );
+
+        summary.legacy++;
+        continue;
+      }
+
+      // Tạo lại hoặc đồng bộ định tuyến hiện có.
+      const publication = await publishPreview(run.id);
+
+      if (!publication.ok) {
+        await domainManager.unregisterRoute(run.id);
+
+        console.error(
+          `[reconcile] ${name}: publication failed`
+        );
+
+        summary.failed++;
+        continue;
+      }
+
+      summary.published++;
+
+      console.log(
+        `[reconcile] ${name}: restored successfully`,
+        publication.preview_url
+      );
+
+    } catch (error) {
+      summary.failed++;
+
+      console.error(
+        `[reconcile] ${name}:`,
+        error.message
+      );
+
+      // Gỡ định tuyến trước, tránh port cũ
+      // trỏ nhầm sang website khác.
+      try {
+        await domainManager.unregisterRoute(run.id);
+
+        // Giữ nguyên source code và volume.
+        if (
+          run.status === 'running' &&
+          run.current_agent == null
+        ) {
+          await stopRun(run.id);
+        }
+      } catch (cleanupError) {
+        console.error(
+          `[reconcile] ${name}: cleanup failed`,
+          cleanupError.message
+        );
+
+        // Không tiếp tục khôi phục các website khác
+        // khi việc gỡ định tuyến chưa an toàn.
+        throw cleanupError;
+      }
     }
-    await runModel.update(run.id, { status: 'starting' });
-    const up = await sh(['compose', '-p', projectName(run.id), 'up', '-d'], { cwd: dir, timeout: 300000 });
-    if (!up.ok || !(await isRunning(run.id))) {
-      console.warn(`[reconcile] run_${run.id} failed:`, tail(up.out, 500));
-      await runModel.update(run.id, { status: 'stopped', port: null });
-    } else {
-      await runModel.update(run.id, { status: 'running' });
-    }
+  }
+
+  console.log(
+    '[reconcile] Completed:',
+    JSON.stringify(summary)
+  );
+
+  return summary;
+}
+
+
+// Kích hoạt tên miền sau khi website sẵn sàng.
+async function publishPreview(runId) {
+  try {
+    const result = await domainManager.registerRoute(runId);
+
+    console.log(
+      `[preview] Published run_${runId}:`,
+      result.preview_url
+    );
+
+    return result;
+
+  } catch (error) {
+    console.error(
+      `[preview] Publish failed for run_${runId}:`,
+      error.message
+    );
+
+    // Lỗi public domain không đồng nghĩa
+    // với lỗi sinh source code.
+    return {
+      ok: false,
+      preview_url: null,
+      error: 'Không thể kích hoạt tên miền công khai'
+    };
   }
 }
 
-module.exports = { purgeRun, portRange, enforceMaxRunning, cleanupTestData, projectName, projectDir, stopRun, stopAllExcept, allocatePort, buildAndStart, reconcile, isRunning, listPreviewProjects, usedHostPorts, removeProject, parseErrors };
+async function restorePreview(runId) {
+  const run = await runModel.get(runId);
+
+  if (!run) {
+    return {
+      ok: false,
+      error: 'Không tìm thấy phiên bản cần khôi phục'
+    };
+  }
+
+  // Chỉ khôi phục phiên bản đã từng kiểm thử thành công.
+  if (run.report?.ok !== true) {
+    return {
+      ok: false,
+      error: 'Phiên bản chưa hoàn thành kiểm thử'
+    };
+  }
+
+  console.log(`[rollback] Restoring run_${runId}`);
+
+  const report = await buildAndStart(runId, {
+    forTesting: false
+  });
+
+  if (!report.ok) {
+    console.error(
+      `[rollback] Build failed for run_${runId}`
+    );
+
+    return report;
+  }
+
+  await runModel.update(runId, {
+    status: 'running',
+    current_agent: null,
+    port: report.port,
+    error: null
+  });
+
+  const publication = await publishPreview(runId);
+
+  if (!publication.ok) {
+    console.error(
+      `[rollback] Domain restore failed for run_${runId}`
+    );
+
+    return {
+      ok: false,
+      port: report.port,
+      container_restored: true,
+      preview_url: null,
+      error: 'Container đã khôi phục nhưng tên miền chưa hoạt động'
+    };
+  }
+
+  console.log(
+    `[rollback] Restored run_${runId}:`,
+    publication.preview_url
+  );
+
+  return {
+    ok: true,
+    port: report.port,
+    preview_url: publication.preview_url
+  };
+}
+
+module.exports = {
+  purgeRun,
+  portRange,
+  enforceMaxRunning,
+  cleanupTestData,
+  projectName,
+  projectDir,
+  stopRun,
+  stopAllExcept,
+  allocatePort,
+  buildAndStart,
+  reconcile,
+  isRunning,
+  listPreviewProjects,
+  usedHostPorts,
+  removeProject,
+  parseErrors,
+  publishPreview,
+  restorePreview
+};

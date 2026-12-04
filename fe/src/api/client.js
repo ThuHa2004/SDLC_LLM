@@ -60,9 +60,6 @@ export async function loadPublicConfig() {
     previewTemplate = c.preview_url || '';
   } catch (_) { /* giữ cách cũ */ }
 }
-export const previewUrl = (port) => (previewTemplate
-  ? previewTemplate.replaceAll('{port}', String(port))
-  : `${location.protocol}//${location.hostname}:${port}`);
 
 // Thêm vào file fe/src/api/client.js
 export const deleteConversation = async (id) => {

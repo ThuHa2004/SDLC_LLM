@@ -53,11 +53,19 @@ services:
       DB_NAME: ${DB_NAME:-studio}
       AI_URL: http://ai:8000
       OUTPUTS_DIR: /app/outputs
+
+      # Quản lý tên miền Preview tự động
+      PREVIEW_PUBLIC_DOMAIN: aiwebstudio.io.vn
+      PREVIEW_ROUTES_DIR: /app/preview-routes
+      PREVIEW_PROXY_CONTAINER: preview-proxy
+
     volumes:
       - ./outputs:/app/outputs
       # Cho phép chạy `docker compose` của web sinh ra trên host (quyền cao, chỉ dùng cho đồ án)
       - /var/run/docker.sock:/var/run/docker.sock
     # Linux không tự có host.docker.internal; cần để kiểm tra web preview (cổng 7000-7100 mở trên host)
+      - /home/sdlc/preview-proxy/conf.d/generated:/app/preview-routes:rw
+     # Thư mục cấu hình tên miền tự động
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

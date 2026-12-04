@@ -67,6 +67,26 @@ exports.running = async () => {
   return r;
 };
 
+// Danh sách ứng viên khôi phục khi Data Service khởi động.
+exports.reconcileCandidates = async () => {
+  const [rows] = await pool.query(`
+    SELECT
+      r.*,
+      c.preview_slug,
+      c.preview_port,
+      c.preview_route_status,
+      c.preview_active_run_id
+    FROM runs r
+    JOIN conversations c
+      ON c.id = r.conversation_id
+    WHERE r.status IN ('running', 'starting', 'testing')
+       OR c.preview_active_run_id = r.id
+    ORDER BY r.id ASC
+  `);
+
+  return rows.map(parseJson);
+};
+
 // Phiên bản web đã tạo thành công gần nhất của hội thoại (làm nền để SỬA). Run lỗi (failed) không tính.
 exports.latestWeb = async (conversationId) => {
   const [r] = await pool.query(

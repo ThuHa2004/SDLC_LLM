@@ -56,4 +56,38 @@ function forUserMessage(m, user) {
   return { ...m, content: MSG_NEUTRAL };
 }
 
-module.exports = { forUser, publicError, isAdmin, forUserMessage };
+// Bổ sung URL preview công khai cho Run.
+async function forUserWithPreview(run, user) {
+  if (!run) return run;
+
+  const out = forUser(run, user);
+
+  out.preview_url = null;
+
+  if (run.status !== 'running' || !run.port) {
+    return out;
+  }
+
+  try {
+    const domainManager = require('../services/domainManager');
+
+    out.preview_url =
+      await domainManager.getActivePreviewUrl(run.id);
+
+  } catch (err) {
+    console.error(
+      `[preview-api] run_${run.id}:`,
+      err.message
+    );
+  }
+
+  return out;
+}
+
+module.exports = {
+  forUser,
+  forUserWithPreview,
+  publicError,
+  isAdmin,
+  forUserMessage
+};

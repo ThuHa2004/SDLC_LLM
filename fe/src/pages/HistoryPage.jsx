@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import { Icon, Logo } from '../components/Icon.jsx';
-import { get, errMsg, previewUrl } from '../api/client.js';
+import { get, errMsg } from '../api/client.js';
 
 const fmt = (d) => (d ? new Date(d).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 
@@ -60,8 +60,16 @@ export default function HistoryPage() {
                   </div>
                 </div>
                 <div className="row" style={{ marginTop: 0 }}>
-                  {s.live && s.port && (
-                    <a className="btn small" href={previewUrl(s.port)} target="_blank" rel="noreferrer"><Icon name="ext" size={14} />Mở website</a>
+                  {s.live && s.preview_url && (
+                    <a
+                      className="btn small"
+                      href={s.preview_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Icon name="ext" size={14} />
+                      Mở website
+                    </a>
                   )}
                   <Link className="btn small ghost" to={`/c/${s.conversation_id}`}><Icon name="chat" size={14} />Trò chuyện để sửa</Link>
                 </div>
