@@ -50,8 +50,19 @@ export async function downloadZip(runId) {
   URL.revokeObjectURL(a.href);
 }
 
-// URL xem web do AI sinh ra: cùng IP với Studio, khác cổng
-export const previewUrl = (port) => `${location.protocol}//${location.hostname}:${port}`;
+// URL xem web do AI sinh ra.
+//  - Admin đặt "Địa chỉ công khai web xem trước" (vd https://p{port}.tenmien.com, khi chạy qua Cloudflare Tunnel) -> dùng mẫu đó.
+//  - Chưa đặt -> cùng IP với Studio, khác cổng (chạy trong mạng LAN).
+let previewTemplate = '';
+export async function loadPublicConfig() {
+  try {
+    const c = (await axios.get('/api/auth/config', { timeout: 5000 })).data.data || {};
+    previewTemplate = c.preview_url || '';
+  } catch (_) { /* giữ cách cũ */ }
+}
+export const previewUrl = (port) => (previewTemplate
+  ? previewTemplate.replaceAll('{port}', String(port))
+  : `${location.protocol}//${location.hostname}:${port}`);
 
 // Thêm vào file fe/src/api/client.js
 export const deleteConversation = async (id) => {

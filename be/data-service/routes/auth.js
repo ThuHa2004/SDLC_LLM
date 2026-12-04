@@ -21,6 +21,7 @@ router.get('/config', wrap(async (req, res) => {
     maintenance_message: s['system.maintenance'] ? s['system.maintenance_message'] : '',
     // Client ID không phải bí mật (Google yêu cầu đặt nó ở trình duyệt)
     google_client_id: s['auth.google_enabled'] ? s['auth.google_client_id'] : '',
+    preview_url: s['preview.public_url'] || '',   // mẫu địa chỉ web xem trước, vd https://p{port}.tenmien.com
   });
 }));
 

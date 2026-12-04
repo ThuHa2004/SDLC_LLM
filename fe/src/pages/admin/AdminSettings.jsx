@@ -30,6 +30,7 @@ const GROUPS = [
     fields: [
       { key: 'preview.port_min', label: 'Cổng nhỏ nhất', type: 'int', min: 1024, max: 65535 },
       { key: 'preview.port_max', label: 'Cổng lớn nhất', type: 'int', min: 1024, max: 65535, help: 'Đổi dải cổng: web nào đang dùng cổng ngoài dải sẽ được cấp cổng mới ở lần bật kế tiếp. Nhớ mở các cổng này trên tường lửa.' },
+      { key: 'preview.public_url', label: 'Địa chỉ công khai web xem trước', type: 'text', help: 'Khi đưa hệ thống lên Internet qua Cloudflare Tunnel, ví dụ https://p{port}.tenmien.com ({port} được thay bằng cổng của từng web). Để trống = dùng http://<địa chỉ Studio>:<cổng> trong mạng LAN.' },
       { key: 'preview.max_running', label: 'Số web chạy cùng lúc tối đa', type: 'int', min: 0, max: 200, help: '0 = không giới hạn. Khi vượt, web bật lâu nhất của người khác sẽ tự tắt (dữ liệu vẫn giữ, bật lại được).' },
     ],
   },

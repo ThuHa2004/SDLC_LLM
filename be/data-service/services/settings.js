@@ -18,6 +18,11 @@ const SCHEMA = {
   'preview.port_min': { ...int(1024, 65535), env: 'PREVIEW_PORT_MIN', def: 7000 },
   'preview.port_max': { ...int(1024, 65535), env: 'PREVIEW_PORT_MAX', def: 7100 },
   'preview.max_running': { ...int(0, 200), def: 0 },              // 0 = không giới hạn
+  // Địa chỉ công khai của web xem trước khi đưa lên Internet (Cloudflare Tunnel). Rỗng = http://<địa chỉ Studio>:<cổng>
+  'preview.public_url': {
+    type: 'string', max: 200, env: 'PREVIEW_PUBLIC_URL', def: '', allowEmpty: true,
+    pattern: /^https?:\/\/[^\s]*\{port\}[^\s]*$/, patternMsg: 'phải là địa chỉ http(s) có chứa {port}, ví dụ https://p{port}.tenmien.com',
+  },
   'users.allow_registration': { type: 'bool', def: true },
   'users.daily_run_limit': { ...int(0, 1000), def: 0 },           // 0 = không giới hạn
   'auth.google_enabled': { type: 'bool', def: false },
