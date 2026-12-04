@@ -1,0 +1,13 @@
+services:
+  nginx:
+    image: nginx:stable-alpine
+    container_name: preview-proxy
+    restart: unless-stopped
+
+    network_mode: host
+
+    volumes:
+      - ./conf.d:/etc/nginx/conf.d:ro
+
+    security_opt:
+      - no-new-privileges:true

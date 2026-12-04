@@ -6,3 +6,7 @@ __pycache__/
 outputs/*
 !outputs/.gitkeep
 *.zip
+
+# Generated preview routes
+/deploy/preview-proxy/conf.d/generated/*
+!/deploy/preview-proxy/conf.d/generated/.gitkeep
